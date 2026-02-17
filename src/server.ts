@@ -26,6 +26,7 @@ import * as quotations from './tools/quotations.js';
 import * as products from './tools/products.js';
 import * as timetracking from './tools/timetracking.js';
 import * as email from './tools/email.js';
+import * as projectsV2 from './tools/projects-v2.js';
 
 // Tool definitions
 const TOOLS = [
@@ -630,6 +631,150 @@ const TOOLS = [
       required: ['subject_type', 'subject_id'],
     },
   },
+  
+  // ============================================================================
+  // PROJECTS V2 TOOLS (New Projects Module)
+  // ============================================================================
+  {
+    name: 'teamleader_projects_list',
+    description: 'List projects from Teamleader Focus (new projects module). Can filter by status, customer, or deal.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by project UUIDs' },
+        status: { type: 'string', enum: ['open', 'planned', 'running', 'overdue', 'over_budget', 'closed'], description: 'Filter by status' },
+        term: { type: 'string', description: 'Search term (project number, title, customer, assignee, owner names)' },
+        deal_ids: { type: 'array', items: { type: 'string' }, description: 'Filter by linked deal UUIDs' },
+        quotation_ids: { type: 'array', items: { type: 'string' }, description: 'Filter by linked quotation UUIDs' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_project_info',
+    description: 'Get details of a specific project by ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Project UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_project_create',
+    description: 'Create a new project in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Project title (required)' },
+        description: { type: 'string', description: 'Project description' },
+        billing_method: { type: 'string', enum: ['time_and_materials', 'fixed_price', 'non_billable'], description: 'Billing method' },
+        start_date: { type: 'string', description: 'Start date (YYYY-MM-DD)' },
+        end_date: { type: 'string', description: 'End date (YYYY-MM-DD)' },
+        external_budget: { type: 'object', properties: { amount: { type: 'number' }, currency: { type: 'string' } }, description: 'Budget' },
+        internal_budget: { type: 'object', properties: { amount: { type: 'number' }, currency: { type: 'string' } }, description: 'Cost budget' },
+        time_budget: { type: 'object', properties: { value: { type: 'number' }, unit: { type: 'string' } }, description: 'Time budget in seconds' },
+        company_entity_id: { type: 'string', description: 'Department UUID' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'teamleader_project_update',
+    description: 'Update an existing project in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Project UUID (required)' },
+        title: { type: 'string', description: 'Project title' },
+        description: { type: 'string', description: 'Project description' },
+        billing_method: { type: 'string', enum: ['time_and_materials', 'fixed_price', 'non_billable'] },
+        start_date: { type: 'string', description: 'Start date (YYYY-MM-DD)' },
+        end_date: { type: 'string', description: 'End date (YYYY-MM-DD)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_project_close',
+    description: 'Close a project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Project UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_project_reopen',
+    description: 'Reopen a closed project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Project UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_project_tasks_list',
+    description: 'List tasks from a project in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by task UUIDs' },
+        project_id: { type: 'string', description: 'Filter by project UUID' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_project_task_info',
+    description: 'Get details of a specific project task by ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_project_task_create',
+    description: 'Create a new task in a project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project UUID (required)' },
+        title: { type: 'string', description: 'Task title (required)' },
+        description: { type: 'string', description: 'Task description' },
+        group_id: { type: 'string', description: 'Project group UUID' },
+        work_type_id: { type: 'string', description: 'Work type UUID' },
+        billing_method: { type: 'string', enum: ['user_rate', 'work_type_rate', 'custom_rate', 'fixed_price', 'parent_fixed_price', 'non_billable'] },
+        start_date: { type: 'string', description: 'Start date (YYYY-MM-DD)' },
+        end_date: { type: 'string', description: 'End date (YYYY-MM-DD)' },
+        time_estimated: { type: 'object', properties: { value: { type: 'number' } }, description: 'Estimated time in seconds' },
+        assignee_ids: { type: 'array', items: { type: 'string' }, description: 'User UUIDs to assign' },
+      },
+      required: ['project_id', 'title'],
+    },
+  },
+  {
+    name: 'teamleader_project_task_update',
+    description: 'Update an existing project task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+        title: { type: 'string', description: 'Task title' },
+        description: { type: 'string', description: 'Task description' },
+        status: { type: 'string', enum: ['to_do', 'in_progress', 'on_hold', 'done'], description: 'Task status' },
+        start_date: { type: 'string', description: 'Start date (YYYY-MM-DD)' },
+        end_date: { type: 'string', description: 'End date (YYYY-MM-DD)' },
+      },
+      required: ['id'],
+    },
+  },
 ];
 
 /**
@@ -1025,6 +1170,60 @@ export function createServer(
           const filter = args as email.EmailTrackingFilter;
           const result = await email.listTrackedEmails(client, filter);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        
+        // =====================================================================
+        // PROJECTS V2 TOOLS (New Projects Module)
+        // =====================================================================
+        case 'teamleader_projects_list': {
+          const filter = args as projectsV2.ProjectsListFilter;
+          const result = await projectsV2.projectsList(client, filter);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_project_info': {
+          const { id } = args as { id: string };
+          const result = await projectsV2.projectsInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_project_create': {
+          const input = args as Parameters<typeof projectsV2.projectsCreate>[1];
+          const result = await projectsV2.projectsCreate(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify({ id: result }, null, 2) }] };
+        }
+        case 'teamleader_project_update': {
+          const input = args as Parameters<typeof projectsV2.projectsUpdate>[1];
+          await projectsV2.projectsUpdate(client, input);
+          return { content: [{ type: 'text', text: 'Project updated successfully' }] };
+        }
+        case 'teamleader_project_close': {
+          const { id } = args as { id: string };
+          await projectsV2.projectsClose(client, id);
+          return { content: [{ type: 'text', text: 'Project closed successfully' }] };
+        }
+        case 'teamleader_project_reopen': {
+          const { id } = args as { id: string };
+          await projectsV2.projectsReopen(client, id);
+          return { content: [{ type: 'text', text: 'Project reopened successfully' }] };
+        }
+        case 'teamleader_project_tasks_list': {
+          const filter = args as projectsV2.TasksListFilter;
+          const result = await projectsV2.tasksList(client, filter);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_project_task_info': {
+          const { id } = args as { id: string };
+          const result = await projectsV2.tasksInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_project_task_create': {
+          const input = args as Parameters<typeof projectsV2.tasksCreate>[1];
+          const result = await projectsV2.tasksCreate(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify({ id: result }, null, 2) }] };
+        }
+        case 'teamleader_project_task_update': {
+          const input = args as Parameters<typeof projectsV2.tasksUpdate>[1];
+          await projectsV2.tasksUpdate(client, input);
+          return { content: [{ type: 'text', text: 'Task updated successfully' }] };
         }
         
         default:
