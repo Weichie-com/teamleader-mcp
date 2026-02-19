@@ -3,7 +3,7 @@
  *
  * A hosted, multi-tenant MCP server that serves Claude Desktop clients via
  * the Streamable HTTP transport. Each tenant is identified by their UUID in
- * the URL path and authenticated against the SQLite database maintained by
+ * the URL path and authenticated against the MySQL database maintained by
  * the Laravel application.
  *
  * Endpoint: POST|GET|DELETE /mcp/:tenantId
@@ -11,7 +11,7 @@
 
 import crypto, { randomUUID } from 'crypto';
 import express, { Request, Response } from 'express';
-import Database from 'better-sqlite3';
+import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer } from './server.js';
@@ -22,18 +22,24 @@ import { TeamleaderClient } from './client/teamleader.js';
 // =============================================================================
 
 const APP_KEY = process.env.APP_KEY ?? '';
-const DB_PATH = process.env.DB_PATH ?? '/var/www/html/database/database.sqlite';
+const DB_HOST = process.env.DB_HOST ?? '127.0.0.1';
+const DB_PORT = parseInt(process.env.DB_PORT ?? '3306', 10);
+const DB_DATABASE = process.env.DB_DATABASE ?? 'teamleader_mcp';
+const DB_USERNAME = process.env.DB_USERNAME ?? 'root';
+const DB_PASSWORD = process.env.DB_PASSWORD ?? '';
 const MCP_PORT = parseInt(process.env.MCP_PORT ?? '3001', 10);
 const TEAMLEADER_CLIENT_ID = process.env.TEAMLEADER_CLIENT_ID ?? '';
 const TEAMLEADER_CLIENT_SECRET = process.env.TEAMLEADER_CLIENT_SECRET ?? '';
 
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
+const FREE_PLAN_LIMIT = 100;
+
 // =============================================================================
 // Types
 // =============================================================================
 
-interface TenantRow {
+interface TenantRow extends RowDataPacket {
   id: string;
   company_name: string;
   company_id: string;
@@ -41,6 +47,8 @@ interface TenantRow {
   refresh_token: string;
   token_expires_at: string | null;
   is_active: number;
+  plan: string;
+  calls_this_month: number;
 }
 
 interface SessionEntry {
@@ -110,64 +118,64 @@ function laravelEncrypt(value: string, appKey: string): string {
 // Database helpers
 // =============================================================================
 
-function openDatabase(): Database.Database {
-  const conn = new Database(DB_PATH, { readonly: false });
-  conn.pragma('journal_mode = DELETE');
-  conn.pragma('busy_timeout = 5000');
-  return conn;
+let pool: Pool;
+
+function createPool(): Pool {
+  return mysql.createPool({
+    host: DB_HOST,
+    port: DB_PORT,
+    database: DB_DATABASE,
+    user: DB_USERNAME,
+    password: DB_PASSWORD,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+  });
 }
 
-function getTenant(tenantId: string): TenantRow | undefined {
-  const database = openDatabase();
-  try {
-    const stmt = database.prepare(
-      'SELECT id, company_name, company_id, access_token, refresh_token, token_expires_at, is_active FROM tenants WHERE id = ?'
-    );
-    return stmt.get(tenantId) as TenantRow | undefined;
-  } finally {
-    database.close();
-  }
+async function getTenant(tenantId: string): Promise<TenantRow | undefined> {
+  const [rows] = await pool.execute<TenantRow[]>(
+    'SELECT id, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month FROM tenants WHERE id = ?',
+    [tenantId]
+  );
+  return rows[0];
 }
 
-function updateTenantTokens(
+async function updateTenantTokens(
   tenantId: string,
   accessToken: string,
   refreshToken: string,
   expiresAt: string | null
-): void {
-  const database = openDatabase();
-  try {
-    const encryptedAccess = laravelEncrypt(accessToken, APP_KEY);
-    const encryptedRefresh = laravelEncrypt(refreshToken, APP_KEY);
-    const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+): Promise<void> {
+  const encryptedAccess = laravelEncrypt(accessToken, APP_KEY);
+  const encryptedRefresh = laravelEncrypt(refreshToken, APP_KEY);
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
 
-    const stmt = database.prepare(
-      `UPDATE tenants SET access_token = ?, refresh_token = ?, token_expires_at = ?, updated_at = ? WHERE id = ?`
-    );
-    stmt.run(encryptedAccess, encryptedRefresh, expiresAt, now, tenantId);
-  } finally {
-    database.close();
-  }
+  await pool.execute(
+    'UPDATE tenants SET access_token = ?, refresh_token = ?, token_expires_at = ?, updated_at = ? WHERE id = ?',
+    [encryptedAccess, encryptedRefresh, expiresAt, now, tenantId]
+  );
 }
 
-function logApiCall(
+async function logApiCall(
   tenantId: string,
   tool: string,
   responseTimeMs: number,
   success: boolean
-): void {
-  const database = openDatabase();
-  try {
-    const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
-    const stmt = database.prepare(
-      `INSERT INTO api_calls (tenant_id, tool, response_time_ms, success, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    );
-    stmt.run(tenantId, tool, responseTimeMs, success ? 1 : 0, now, now);
-    log(`API call logged: ${tool} (${responseTimeMs}ms, ${success ? 'ok' : 'fail'}) for tenant ${tenantId}`);
-  } finally {
-    database.close();
-  }
+): Promise<void> {
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+  await pool.execute(
+    'INSERT INTO api_calls (tenant_id, tool, response_time_ms, success, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [tenantId, tool, responseTimeMs, success ? 1 : 0, now, now]
+  );
+  log(`API call logged: ${tool} (${responseTimeMs}ms, ${success ? 'ok' : 'fail'}) for tenant ${tenantId}`);
+}
+
+async function incrementCallCount(tenantId: string): Promise<void> {
+  await pool.execute(
+    'UPDATE tenants SET calls_this_month = calls_this_month + 1 WHERE id = ?',
+    [tenantId]
+  );
 }
 
 // =============================================================================
@@ -209,7 +217,7 @@ async function refreshTeamleaderToken(
     .replace(/\.\d{3}Z$/, '');
 
   // Persist new tokens to the database (encrypted for Laravel)
-  updateTenantTokens(tenantId, data.access_token, data.refresh_token, expiresAt);
+  await updateTenantTokens(tenantId, data.access_token, data.refresh_token, expiresAt);
 
   log(`Token refreshed for tenant ${tenantId}`);
 
@@ -282,6 +290,21 @@ function headerStr(value: string | string[] | undefined): string | undefined {
   return value;
 }
 
+/**
+ * Check if a request is a tools/call method (the kind that should be rate-limited).
+ */
+function isToolsCall(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const msg = body as Record<string, unknown>;
+  if (msg.method === 'tools/call') return true;
+  if (Array.isArray(body)) {
+    return body.some(
+      (item) => item && typeof item === 'object' && (item as Record<string, unknown>).method === 'tools/call'
+    );
+  }
+  return false;
+}
+
 // =============================================================================
 // Express application
 // =============================================================================
@@ -322,13 +345,23 @@ async function createApp(): Promise<express.Application> {
 
     try {
       // Look up tenant
-      const tenant = getTenant(tenantId);
+      const tenant = await getTenant(tenantId);
       if (!tenant) {
         res.status(404).json({ error: 'Tenant not found' });
         return;
       }
       if (!tenant.is_active) {
         res.status(403).json({ error: 'Tenant is deactivated' });
+        return;
+      }
+
+      // Plan limit enforcement: only check for tools/call requests
+      if (isToolsCall(req.body) && tenant.plan === 'free' && tenant.calls_this_month >= FREE_PLAN_LIMIT) {
+        res.status(429).json({
+          error: 'Monthly API call limit reached',
+          message: `Your free plan allows ${FREE_PLAN_LIMIT} API calls per month. Upgrade to Pro or Agency for unlimited calls.`,
+          upgrade_url: '/billing/upgrade',
+        });
         return;
       }
 
@@ -346,11 +379,14 @@ async function createApp(): Promise<express.Application> {
 
           await session.transport.handleRequest(req, res, req.body);
 
-          // Log the API call
+          // Log the API call and increment counter
           if (methodName) {
             const elapsed = Date.now() - startTime;
             try {
-              logApiCall(tenantId, methodName, elapsed, true);
+              await logApiCall(tenantId, methodName, elapsed, true);
+              if (isToolsCall(req.body)) {
+                await incrementCallCount(tenantId);
+              }
             } catch (logErr) {
               log(`Failed to log API call: ${logErr}`);
             }
@@ -377,7 +413,7 @@ async function createApp(): Promise<express.Application> {
       // Build token refresh callback
       const refreshCallback = async (): Promise<string> => {
         // Re-read the tenant from DB to get current refresh token
-        const currentTenant = getTenant(tenantId);
+        const currentTenant = await getTenant(tenantId);
         if (!currentTenant || !currentTenant.refresh_token) {
           throw new Error('No refresh token available');
         }
@@ -424,12 +460,15 @@ async function createApp(): Promise<express.Application> {
         log(`New session created: ${key}`);
       }
 
-      // Log the request
+      // Log the request and increment counter
       const methodName = extractMethodName(req.body);
       if (methodName) {
         const elapsed = Date.now() - startTime;
         try {
-          logApiCall(tenantId, methodName, elapsed, true);
+          await logApiCall(tenantId, methodName, elapsed, true);
+          if (isToolsCall(req.body)) {
+            await incrementCallCount(tenantId);
+          }
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
         }
@@ -439,7 +478,7 @@ async function createApp(): Promise<express.Application> {
       if (methodName) {
         const elapsed = Date.now() - startTime;
         try {
-          logApiCall(tenantId, methodName, elapsed, false);
+          await logApiCall(tenantId, methodName, elapsed, false);
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
         }
@@ -573,14 +612,15 @@ async function main(): Promise<void> {
     log('WARNING: TEAMLEADER_CLIENT_ID and/or TEAMLEADER_CLIENT_SECRET not set. Token refresh will fail.');
   }
 
+  // Create MySQL connection pool
+  pool = createPool();
+
   // Verify database is accessible
   try {
-    const database = openDatabase();
-    const result = database.prepare('SELECT COUNT(*) as count FROM tenants').get() as { count: number };
-    log(`Database connected. ${result.count} tenant(s) registered.`);
-    database.close();
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT COUNT(*) as count FROM tenants');
+    log(`Database connected (${DB_HOST}:${DB_PORT}/${DB_DATABASE}). ${rows[0].count} tenant(s) registered.`);
   } catch (err) {
-    log(`FATAL: Cannot connect to database at ${DB_PATH}: ${err}`);
+    log(`FATAL: Cannot connect to database at ${DB_HOST}:${DB_PORT}/${DB_DATABASE}: ${err}`);
     process.exit(1);
   }
 
