@@ -33,7 +33,12 @@ const TEAMLEADER_CLIENT_SECRET = process.env.TEAMLEADER_CLIENT_SECRET ?? '';
 
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
-const FREE_PLAN_LIMIT = 100;
+const PLAN_LIMITS: Record<string, number | null> = {
+  free: 25,
+  pro: 500,
+  business: 2000,
+  agency: null, // unlimited
+};
 
 // =============================================================================
 // Types
@@ -291,6 +296,69 @@ function headerStr(value: string | string[] | undefined): string | undefined {
 }
 
 /**
+ * Intercept data written to an Express response to capture the SSE body.
+ * Returns a function that retrieves the captured chunks after the response is done.
+ */
+function interceptResponse(res: Response): () => string {
+  const chunks: Buffer[] = [];
+  const originalWrite = res.write.bind(res);
+  const originalEnd = res.end.bind(res);
+
+  res.write = function (chunk: any, ...args: any[]): boolean {
+    if (chunk) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    }
+    return originalWrite(chunk, ...args);
+  } as any;
+
+  res.end = function (chunk?: any, ...args: any[]): any {
+    if (chunk) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    }
+    return originalEnd(chunk, ...args);
+  } as any;
+
+  return () => Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Parse the captured SSE response body for JSON-RPC errors.
+ * Checks for: JSON-RPC "error" field, or MCP tool result "isError: true".
+ * Returns true if the response indicates success, false if an error was detected.
+ */
+function detectSuccessFromBody(body: string, method: string | null): boolean {
+  // Only inspect tools/call responses for isError
+  // For other methods, rely on HTTP status
+  try {
+    // SSE format: lines like "data: {json}\n"
+    const dataLines = body.split('\n').filter((line) => line.startsWith('data: '));
+    for (const line of dataLines) {
+      const jsonStr = line.slice(6); // Remove "data: " prefix
+      if (!jsonStr.trim()) continue;
+
+      try {
+        const parsed = JSON.parse(jsonStr);
+
+        // JSON-RPC error response (protocol-level error)
+        if (parsed.error && typeof parsed.error === 'object') {
+          return false;
+        }
+
+        // MCP tool result with isError flag
+        if (parsed.result && parsed.result.isError === true) {
+          return false;
+        }
+      } catch {
+        // Not valid JSON, skip this line
+      }
+    }
+  } catch {
+    // If parsing fails entirely, assume success (don't break logging)
+  }
+  return true;
+}
+
+/**
  * Check if a request is a tools/call method (the kind that should be rate-limited).
  */
 function isToolsCall(body: unknown): boolean {
@@ -356,11 +424,23 @@ async function createApp(): Promise<express.Application> {
       }
 
       // Plan limit enforcement: only check for tools/call requests
-      if (isToolsCall(req.body) && tenant.plan === 'free' && tenant.calls_this_month >= FREE_PLAN_LIMIT) {
-        res.status(429).json({
-          error: 'Monthly API call limit reached',
-          message: `Your free plan allows ${FREE_PLAN_LIMIT} API calls per month. Upgrade to Pro or Agency for unlimited calls.`,
-          upgrade_url: '/billing/upgrade',
+      const planLimit = PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.free;
+      if (isToolsCall(req.body) && planLimit !== null && tenant.calls_this_month >= planLimit) {
+        // Return a proper JSON-RPC response so Claude Desktop understands the error
+        const requestId = (req.body as Record<string, unknown>).id ?? null;
+        const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
+        res.status(200).json({
+          jsonrpc: '2.0',
+          id: requestId,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: `Monthly API call limit reached. Your "${tenant.plan}" plan allows ${planLimit} calls per month and you have used all of them. Please stop making further tool calls in this conversation. The user can upgrade their plan at: ${upgradeUrl}`,
+              },
+            ],
+            isError: true,
+          },
         });
         return;
       }
@@ -377,13 +457,19 @@ async function createApp(): Promise<express.Application> {
           // Extract method name from JSON-RPC body for logging
           const methodName = extractMethodName(req.body);
 
+          // Intercept response body to detect tool-level errors
+          const getBody = interceptResponse(res);
+
           await session.transport.handleRequest(req, res, req.body);
 
           // Log the API call and increment counter
           if (methodName) {
             const elapsed = Date.now() - startTime;
+            const httpOk = res.statusCode >= 200 && res.statusCode < 400;
+            const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
+            const success = httpOk && bodyOk;
             try {
-              await logApiCall(tenantId, methodName, elapsed, true);
+              await logApiCall(tenantId, methodName, elapsed, success);
               if (isToolsCall(req.body)) {
                 await incrementCallCount(tenantId);
               }
@@ -442,6 +528,9 @@ async function createApp(): Promise<express.Application> {
       // Connect server to transport
       await server.connect(transport);
 
+      // Intercept response body to detect tool-level errors
+      const getBody = interceptResponse(res);
+
       // Handle the request (which triggers initialization and sets
       // the session ID on the transport)
       await transport.handleRequest(req, res, req.body);
@@ -464,8 +553,11 @@ async function createApp(): Promise<express.Application> {
       const methodName = extractMethodName(req.body);
       if (methodName) {
         const elapsed = Date.now() - startTime;
+        const httpOk = res.statusCode >= 200 && res.statusCode < 400;
+        const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
+        const success = httpOk && bodyOk;
         try {
-          await logApiCall(tenantId, methodName, elapsed, true);
+          await logApiCall(tenantId, methodName, elapsed, success);
           if (isToolsCall(req.body)) {
             await incrementCallCount(tenantId);
           }
