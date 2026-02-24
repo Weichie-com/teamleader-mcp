@@ -79,7 +79,38 @@ const TOOLS = [
       required: ['title', 'starts_at', 'ends_at'],
     },
   },
-  
+  {
+    name: 'teamleader_event_update',
+    description: 'Update an existing calendar event in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Event UUID (required)' },
+        title: { type: 'string', description: 'Event title' },
+        starts_at: { type: 'string', description: 'Start datetime (ISO 8601)' },
+        ends_at: { type: 'string', description: 'End datetime (ISO 8601)' },
+        description: { type: 'string', description: 'Event description' },
+        location: { type: 'string', description: 'Event location' },
+        contact_ids: { type: 'array', items: { type: 'string' }, description: 'Contact UUIDs to link (replaces existing)' },
+        company_ids: { type: 'array', items: { type: 'string' }, description: 'Company UUIDs to link (replaces existing)' },
+        deal_ids: { type: 'array', items: { type: 'string' }, description: 'Deal UUIDs to link (replaces existing)' },
+        attendee_ids: { type: 'array', items: { type: 'string' }, description: 'User UUIDs of attendees (replaces existing)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_event_delete',
+    description: 'Delete a calendar event from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Event UUID' },
+      },
+      required: ['id'],
+    },
+  },
+
   // ============================================================================
   // CONTACTS TOOLS
   // ============================================================================
@@ -107,7 +138,73 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+  {
+    name: 'teamleader_contact_create',
+    description: 'Create a new contact in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        first_name: { type: 'string', description: 'First name (required)' },
+        last_name: { type: 'string', description: 'Last name (required)' },
+        salutation: { type: 'string', description: 'Salutation (e.g., Mr., Mrs.)' },
+        emails: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, email: { type: 'string' } } }, description: 'Email addresses' },
+        telephones: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, number: { type: 'string' } } }, description: 'Phone numbers' },
+        website: { type: 'string', description: 'Website URL' },
+        language: { type: 'string', description: 'Language code (e.g., nl, en)' },
+        gender: { type: 'string', enum: ['male', 'female', 'other'], description: 'Gender' },
+        birthdate: { type: 'string', description: 'Birthdate (YYYY-MM-DD)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags to add' },
+      },
+      required: ['first_name', 'last_name'],
+    },
+  },
+  {
+    name: 'teamleader_contact_update',
+    description: 'Update an existing contact in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Contact UUID (required)' },
+        first_name: { type: 'string', description: 'First name' },
+        last_name: { type: 'string', description: 'Last name' },
+        salutation: { type: 'string', description: 'Salutation' },
+        emails: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, email: { type: 'string' } } }, description: 'Email addresses' },
+        telephones: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, number: { type: 'string' } } }, description: 'Phone numbers' },
+        website: { type: 'string', description: 'Website URL' },
+        language: { type: 'string', description: 'Language code' },
+        gender: { type: 'string', enum: ['male', 'female', 'other'], description: 'Gender' },
+        birthdate: { type: 'string', description: 'Birthdate (YYYY-MM-DD)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags (overwrites existing)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_contact_delete',
+    description: 'Delete a contact from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Contact UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_contact_link_to_company',
+    description: 'Link a contact to a company in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contact_id: { type: 'string', description: 'Contact UUID (required)' },
+        company_id: { type: 'string', description: 'Company UUID (required)' },
+        position: { type: 'string', description: 'Job position/title' },
+        is_primary: { type: 'boolean', description: 'Whether this is the primary company link' },
+      },
+      required: ['contact_id', 'company_id'],
+    },
+  },
+
   // ============================================================================
   // COMPANIES TOOLS
   // ============================================================================
@@ -167,7 +264,42 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+  {
+    name: 'teamleader_company_delete',
+    description: 'Delete a company from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Company UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_company_tag',
+    description: 'Add tags to a company in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Company UUID (required)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags to add (required)' },
+      },
+      required: ['id', 'tags'],
+    },
+  },
+  {
+    name: 'teamleader_company_untag',
+    description: 'Remove tags from a company in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Company UUID (required)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags to remove (required)' },
+      },
+      required: ['id', 'tags'],
+    },
+  },
+
   // ============================================================================
   // DEALS TOOLS
   // ============================================================================
@@ -267,7 +399,36 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+  {
+    name: 'teamleader_deal_delete',
+    description: 'Delete a deal from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Deal UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_deal_phases_list',
+    description: 'List all deal phases/pipeline stages from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        deal_pipeline_id: { type: 'string', description: 'Filter by pipeline UUID' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_deal_lost_reasons_list',
+    description: 'List all lost reasons for deals in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+
   // ============================================================================
   // INVOICES TOOLS
   // ============================================================================
@@ -529,7 +690,18 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+  {
+    name: 'teamleader_product_delete',
+    description: 'Delete a product from Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Product UUID' },
+      },
+      required: ['id'],
+    },
+  },
+
   // ============================================================================
   // TIME TRACKING TOOLS
   // ============================================================================
@@ -599,7 +771,83 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+
+  // ============================================================================
+  // TIMER TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_timer_current',
+    description: 'Get the current running timer for the authenticated user.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'teamleader_timer_start',
+    description: 'Start a new timer in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        work_type_id: { type: 'string', description: 'Work type UUID' },
+        description: { type: 'string', description: 'Timer description' },
+        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type to link to' },
+        subject_id: { type: 'string', description: 'Subject UUID to link to' },
+        invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_timer_update',
+    description: 'Update a running timer in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Timer UUID (required)' },
+        work_type_id: { type: 'string', description: 'Work type UUID' },
+        description: { type: 'string', description: 'Timer description' },
+        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
+        subject_id: { type: 'string', description: 'Subject UUID' },
+        invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
+        started_at: { type: 'string', description: 'Override start time (ISO 8601)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_timer_stop',
+    description: 'Stop a running timer and save the time entry.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Timer UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_timer_resume',
+    description: 'Resume a stopped timer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Timer UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_timer_discard',
+    description: 'Discard a timer without saving the time entry.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Timer UUID' },
+      },
+      required: ['id'],
+    },
+  },
+
   // ============================================================================
   // EMAIL TRACKING TOOLS
   // ============================================================================
@@ -791,7 +1039,7 @@ export function createServer(
     {
       name: 'teamleader-mcp',
       title: 'Teamleader Focus',
-      version: '1.0.3',
+      version: '1.1.0',
       websiteUrl: 'https://github.com/Weichie-com/teamleader-mcp',
       icons: [
         {
@@ -860,7 +1108,17 @@ export function createServer(
           const result = await calendar.createEvent(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
-        
+        case 'teamleader_event_update': {
+          const { id, ...input } = args as { id: string } & Partial<calendar.EventCreateInput>;
+          await calendar.updateEvent(client, id, input);
+          return { content: [{ type: 'text', text: 'Event updated successfully' }] };
+        }
+        case 'teamleader_event_delete': {
+          const { id } = args as { id: string };
+          await calendar.deleteEvent(client, id);
+          return { content: [{ type: 'text', text: 'Event deleted successfully' }] };
+        }
+
         // =====================================================================
         // CONTACTS TOOLS
         // =====================================================================
@@ -874,7 +1132,32 @@ export function createServer(
           const result = await contacts.getContactInfo(client, id);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
-        
+        case 'teamleader_contact_create': {
+          const input = args as Parameters<typeof contacts.createContact>[1];
+          const result = await contacts.createContact(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_contact_update': {
+          const { id, ...input } = args as { id: string } & Record<string, unknown>;
+          await contacts.updateContact(client, id, input);
+          return { content: [{ type: 'text', text: 'Contact updated successfully' }] };
+        }
+        case 'teamleader_contact_delete': {
+          const { id } = args as { id: string };
+          await contacts.deleteContact(client, id);
+          return { content: [{ type: 'text', text: 'Contact deleted successfully' }] };
+        }
+        case 'teamleader_contact_link_to_company': {
+          const { contact_id, company_id, position, is_primary } = args as {
+            contact_id: string;
+            company_id: string;
+            position?: string;
+            is_primary?: boolean;
+          };
+          await contacts.linkContactToCompany(client, contact_id, company_id, { position, is_primary });
+          return { content: [{ type: 'text', text: 'Contact linked to company successfully' }] };
+        }
+
         // =====================================================================
         // COMPANIES TOOLS
         // =====================================================================
@@ -898,7 +1181,22 @@ export function createServer(
           await companies.updateCompany(client, input);
           return { content: [{ type: 'text', text: 'Company updated successfully' }] };
         }
-        
+        case 'teamleader_company_delete': {
+          const { id } = args as { id: string };
+          await companies.deleteCompany(client, id);
+          return { content: [{ type: 'text', text: 'Company deleted successfully' }] };
+        }
+        case 'teamleader_company_tag': {
+          const { id, tags } = args as { id: string; tags: string[] };
+          await companies.tagCompany(client, id, tags);
+          return { content: [{ type: 'text', text: 'Tags added to company successfully' }] };
+        }
+        case 'teamleader_company_untag': {
+          const { id, tags } = args as { id: string; tags: string[] };
+          await companies.untagCompany(client, id, tags);
+          return { content: [{ type: 'text', text: 'Tags removed from company successfully' }] };
+        }
+
         // =====================================================================
         // DEALS TOOLS
         // =====================================================================
@@ -954,7 +1252,22 @@ export function createServer(
           await deals.loseDeal(client, id, reason_id, extra_info);
           return { content: [{ type: 'text', text: 'Deal marked as lost' }] };
         }
-        
+        case 'teamleader_deal_delete': {
+          const { id } = args as { id: string };
+          await deals.deleteDeal(client, id);
+          return { content: [{ type: 'text', text: 'Deal deleted successfully' }] };
+        }
+        case 'teamleader_deal_phases_list': {
+          const { deal_pipeline_id } = args as { deal_pipeline_id?: string };
+          const filter = deal_pipeline_id ? { deal_pipeline_id } : undefined;
+          const result = await deals.listDealPhases(client, filter);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_deal_lost_reasons_list': {
+          const result = await deals.listLostReasons(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
         // =====================================================================
         // INVOICES TOOLS
         // =====================================================================
@@ -1120,7 +1433,12 @@ export function createServer(
           await products.updateProduct(client, input);
           return { content: [{ type: 'text', text: 'Product updated successfully' }] };
         }
-        
+        case 'teamleader_product_delete': {
+          const { id } = args as { id: string };
+          await products.deleteProduct(client, id);
+          return { content: [{ type: 'text', text: 'Product deleted successfully' }] };
+        }
+
         // =====================================================================
         // TIME TRACKING TOOLS
         // =====================================================================
@@ -1157,7 +1475,59 @@ export function createServer(
           await timetracking.deleteTimeTracking(client, id);
           return { content: [{ type: 'text', text: 'Time tracking deleted successfully' }] };
         }
-        
+
+        // =====================================================================
+        // TIMER TOOLS
+        // =====================================================================
+        case 'teamleader_timer_current': {
+          const result = await timetracking.getCurrentTimer(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_timer_start': {
+          const { work_type_id, description, subject_type, subject_id, invoiceable } = args as {
+            work_type_id?: string;
+            description?: string;
+            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_id?: string;
+            invoiceable?: boolean;
+          };
+          const subject = subject_type && subject_id ? { type: subject_type, id: subject_id } : undefined;
+          const result = await timetracking.startTimer(client, work_type_id, description, subject, invoiceable);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_timer_update': {
+          const { id, subject_type, subject_id, ...rest } = args as {
+            id: string;
+            work_type_id?: string;
+            description?: string;
+            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_id?: string;
+            invoiceable?: boolean;
+            started_at?: string;
+          };
+          const updates: Record<string, unknown> = { ...rest };
+          if (subject_type && subject_id) {
+            updates.subject = { type: subject_type, id: subject_id };
+          }
+          await timetracking.updateTimer(client, id, updates);
+          return { content: [{ type: 'text', text: 'Timer updated successfully' }] };
+        }
+        case 'teamleader_timer_stop': {
+          const { id } = args as { id: string };
+          await timetracking.stopTimer(client, id);
+          return { content: [{ type: 'text', text: 'Timer stopped successfully' }] };
+        }
+        case 'teamleader_timer_resume': {
+          const { id } = args as { id: string };
+          await timetracking.resumeTimer(client, id);
+          return { content: [{ type: 'text', text: 'Timer resumed successfully' }] };
+        }
+        case 'teamleader_timer_discard': {
+          const { id } = args as { id: string };
+          await timetracking.discardTimer(client, id);
+          return { content: [{ type: 'text', text: 'Timer discarded successfully' }] };
+        }
+
         // =====================================================================
         // EMAIL TRACKING TOOLS
         // =====================================================================
