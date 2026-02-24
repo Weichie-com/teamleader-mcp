@@ -35,7 +35,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_events_list',
-    description: 'List calendar events from Teamleader Focus. Can filter by date range, contact, company, or deal.',
+    description: 'List calendar events from Teamleader Focus. Can filter by date range, contact, company, or deal. Supports pagination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -45,6 +45,8 @@ const TOOLS = [
         company_id: { type: 'string', description: 'Filter by linked company UUID' },
         deal_id: { type: 'string', description: 'Filter by linked deal UUID' },
         user_id: { type: 'string', description: 'Filter by attendee user UUID' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -116,7 +118,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_contacts_list',
-    description: 'List contacts from Teamleader Focus. Can filter by name, email, company, or tags.',
+    description: 'List contacts from Teamleader Focus. Can filter by name, email, company, or tags. Supports sorting and pagination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -124,6 +126,10 @@ const TOOLS = [
         company_id: { type: 'string', description: 'Filter by linked company UUID' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Filter by tags' },
         status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
+        sort_by: { type: 'string', enum: ['added_at', 'updated_at'], description: 'Sort field' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -210,7 +216,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_companies_list',
-    description: 'List companies from Teamleader Focus. Can filter by name, VAT number, or tags.',
+    description: 'List companies from Teamleader Focus. Can filter by name, VAT number, or tags. Supports sorting and pagination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -219,6 +225,10 @@ const TOOLS = [
         tags: { type: 'array', items: { type: 'string' }, description: 'Filter by tags' },
         status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
         updated_since: { type: 'string', description: 'Filter by last update (ISO 8601)' },
+        sort_by: { type: 'string', enum: ['name', 'added_at', 'updated_at'], description: 'Sort field' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -307,7 +317,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_deals_list',
-    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, or phase.',
+    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, or phase. Supports sorting and pagination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -317,6 +327,10 @@ const TOOLS = [
         customer_id: { type: 'string', description: 'Customer UUID' },
         phase_id: { type: 'string', description: 'Filter by deal phase UUID' },
         responsible_user_id: { type: 'string', description: 'Filter by responsible user UUID' },
+        sort_by: { type: 'string', enum: ['created_at', 'weighted_value'], description: 'Sort field' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -641,12 +655,14 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_products_list',
-    description: 'List products from Teamleader Focus.',
+    description: 'List products from Teamleader Focus. Supports pagination.',
     inputSchema: {
       type: 'object',
       properties: {
         term: { type: 'string', description: 'Search term (name, code)' },
         updated_since: { type: 'string', description: 'Filter by last update (ISO 8601)' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -709,7 +725,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_timetracking_list',
-    description: 'List time tracking entries from Teamleader Focus.',
+    description: 'List time tracking entries from Teamleader Focus. Supports sorting and pagination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -718,6 +734,10 @@ const TOOLS = [
         started_before: { type: 'string', description: 'Filter by start date (ISO 8601)' },
         subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
+        sort_by: { type: 'string', enum: ['started_at'], description: 'Sort field' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -1096,8 +1116,10 @@ export function createServer(
         // CALENDAR TOOLS
         // =====================================================================
         case 'teamleader_events_list': {
-          const filter = args as calendar.EventsListFilter;
-          const result = await calendar.listEvents(client, filter);
+          const { page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as calendar.EventsListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await calendar.listEvents(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_event_info': {
@@ -1125,8 +1147,10 @@ export function createServer(
         // CONTACTS TOOLS
         // =====================================================================
         case 'teamleader_contacts_list': {
-          const filter = args as contacts.ContactsListFilter;
-          const result = await contacts.listContacts(client, filter);
+          const { sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as contacts.ContactsListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await contacts.listContacts(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_contact_info': {
@@ -1164,8 +1188,11 @@ export function createServer(
         // COMPANIES TOOLS
         // =====================================================================
         case 'teamleader_companies_list': {
-          const filter = args as companies.CompaniesListFilter;
-          const result = await companies.listCompanies(client, filter);
+          const { sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as companies.CompaniesListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as 'name' | 'added_at' | 'updated_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await companies.listCompanies(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_company_info': {
@@ -1203,12 +1230,14 @@ export function createServer(
         // DEALS TOOLS
         // =====================================================================
         case 'teamleader_deals_list': {
-          const { customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const { customer_type, customer_id, sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
           const filter: deals.DealsListFilter = { ...rest };
           if (customer_type && customer_id) {
             filter.customer = { type: customer_type as 'contact' | 'company', id: customer_id as string };
           }
-          const result = await deals.listDeals(client, filter);
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as 'created_at' | 'weighted_value', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await deals.listDeals(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_deal_info': {
@@ -1400,8 +1429,10 @@ export function createServer(
         // PRODUCTS TOOLS
         // =====================================================================
         case 'teamleader_products_list': {
-          const filter = args as products.ProductsListFilter;
-          const result = await products.listProducts(client, filter);
+          const { page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as products.ProductsListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await products.listProducts(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_product_info': {
@@ -1445,12 +1476,14 @@ export function createServer(
         // TIME TRACKING TOOLS
         // =====================================================================
         case 'teamleader_timetracking_list': {
-          const { subject_type, subject_id, ...rest } = args as Record<string, unknown>;
+          const { subject_type, subject_id, sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
           const filter: timetracking.TimeTrackingListFilter = { ...rest };
           if (subject_type && subject_id) {
             filter.subject = { type: subject_type as 'milestone' | 'ticket' | 'nextgenTask', id: subject_id as string };
           }
-          const result = await timetracking.listTimeTracking(client, filter);
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as 'started_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await timetracking.listTimeTracking(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_timetracking_info': {
