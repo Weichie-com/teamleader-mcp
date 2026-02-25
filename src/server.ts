@@ -544,6 +544,18 @@ const TOOLS = [
       required: ['id', 'amount', 'paid_at'],
     },
   },
+  {
+    name: 'teamleader_invoice_download',
+    description: 'Get a download URL for an invoice PDF.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Invoice UUID' },
+        format: { type: 'string', enum: ['pdf'], description: 'Download format (default: pdf)' },
+      },
+      required: ['id'],
+    },
+  },
   
   // ============================================================================
   // QUOTATIONS TOOLS
@@ -1367,6 +1379,11 @@ export function createServer(
           const { id, amount, currency = 'EUR', paid_at } = args as { id: string; amount: number; currency?: string; paid_at: string };
           await invoices.registerPayment(client, id, { amount, currency }, paid_at);
           return { content: [{ type: 'text', text: 'Payment registered successfully' }] };
+        }
+        case 'teamleader_invoice_download': {
+          const { id, format = 'pdf' } = args as { id: string; format?: 'pdf' };
+          const result = await invoices.downloadInvoice(client, id, format);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         
         // =====================================================================

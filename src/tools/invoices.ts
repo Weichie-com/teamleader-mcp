@@ -413,3 +413,16 @@ export async function registerPayment(
   
   await client.request('invoices.registerPayment', body);
 }
+
+/**
+ * Get download URL for an invoice PDF
+ */
+export async function downloadInvoice(
+  client: TeamleaderClient,
+  id: string,
+  format: 'pdf' = 'pdf'
+): Promise<ApiResponse<{ location: string }>> {
+  z.string().uuid().parse(id);
+  
+  return client.request<{ location: string }>('invoices.download', { id, format });
+}

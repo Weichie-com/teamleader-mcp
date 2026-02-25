@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Documentation - Teamleader MCP</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.7;
+            color: #333;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+        h1 { font-size: 2.2rem; margin-bottom: 10px; color: #1a1a2e; }
+        h2 { font-size: 1.5rem; margin: 40px 0 20px; color: #1a1a2e; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        h3 { font-size: 1.2rem; margin: 25px 0 15px; color: #333; }
+        p { margin-bottom: 15px; }
+        .subtitle { color: #666; font-size: 1.1rem; margin-bottom: 30px; }
+        a { color: #0066cc; }
+        ul, ol { margin: 15px 0 15px 25px; }
+        li { margin-bottom: 10px; }
+        code { background: #f5f5f5; padding: 2px 6px; border-radius: 4px; font-family: 'Monaco', 'Consolas', monospace; }
+        pre { background: #1a1a2e; color: #a8edea; padding: 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; }
+        pre code { background: none; padding: 0; color: inherit; }
+        .step { background: #f9f9f9; padding: 25px; border-radius: 10px; margin: 20px 0; border-left: 4px solid #a8edea; }
+        .step-number { display: inline-block; background: #1a1a2e; color: white; width: 30px; height: 30px; border-radius: 50%; text-align: center; line-height: 30px; margin-right: 10px; font-weight: bold; }
+        .tip { background: #e8f5e9; padding: 15px 20px; border-radius: 8px; margin: 15px 0; border-left: 4px solid #4caf50; }
+        .warning { background: #fff3e0; padding: 15px 20px; border-radius: 8px; margin: 15px 0; border-left: 4px solid #ff9800; }
+        .example { background: #e3f2fd; padding: 15px 20px; border-radius: 8px; margin: 15px 0; }
+        .back { margin-top: 40px; }
+        .toc { background: #f5f5f5; padding: 20px 30px; border-radius: 10px; margin-bottom: 30px; }
+        .toc h3 { margin-top: 0; }
+        .toc ul { list-style: none; margin-left: 0; }
+        .toc li { margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+    <h1>📚 Teamleader MCP Documentation</h1>
+    <p class="subtitle">Connect Claude Desktop to your Teamleader CRM in minutes</p>
+
+    <div class="toc">
+        <h3>Table of Contents</h3>
+        <ul>
+            <li><a href="#what-is-mcp">What is MCP?</a></li>
+            <li><a href="#requirements">Requirements</a></li>
+            <li><a href="#installation">Installation Guide</a></li>
+            <li><a href="#features">Features & Examples</a></li>
+            <li><a href="#troubleshooting">Troubleshooting</a></li>
+            <li><a href="#faq">FAQ</a></li>
+        </ul>
+    </div>
+
+    <h2 id="what-is-mcp">What is MCP?</h2>
+    <p>Model Context Protocol (MCP) is an open standard created by Anthropic that allows AI assistants like Claude to securely connect with external tools and data sources.</p>
+    <p>With Teamleader MCP, you can ask Claude to interact with your CRM data directly - no copy-pasting, no tab switching.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+        <li>A Teamleader Focus account</li>
+        <li>Claude Desktop (version 0.7.0 or later)</li>
+        <li>Admin access to connect integrations in Teamleader</li>
+    </ul>
+
+    <h2 id="installation">Installation Guide</h2>
+
+    <div class="step">
+        <h3><span class="step-number">1</span> Connect Your Teamleader Account</h3>
+        <p>Visit <a href="https://teamleadermcp.weichie.app">teamleadermcp.weichie.app</a> and click "Connect with Teamleader".</p>
+        <p>You'll be redirected to Teamleader to authorize the connection. Review the permissions and click "Allow".</p>
+    </div>
+
+    <div class="step">
+        <h3><span class="step-number">2</span> Copy Your MCP Server URL</h3>
+        <p>After authorization, you'll see your unique MCP server URL. It looks like:</p>
+        <pre><code>https://teamleadermcp.weichie.app/mcp/your-unique-id</code></pre>
+        <p>Click "Copy URL" to copy it to your clipboard.</p>
+    </div>
+
+    <div class="step">
+        <h3><span class="step-number">3</span> Add to Claude Desktop</h3>
+        <ol>
+            <li>Open Claude Desktop</li>
+            <li>Go to <strong>Settings</strong> (⚙️ icon)</li>
+            <li>Navigate to <strong>Connectors</strong> or <strong>MCP Servers</strong></li>
+            <li>Click <strong>Add Custom Connection</strong></li>
+            <li>Paste your MCP server URL</li>
+            <li>Click <strong>Save</strong></li>
+        </ol>
+    </div>
+
+    <div class="step">
+        <h3><span class="step-number">4</span> Start Chatting!</h3>
+        <p>You're all set! Try asking Claude:</p>
+        <div class="example">
+            <p>"Show me my recent deals"</p>
+            <p>"Look up the company Acme Corp"</p>
+            <p>"Create a quotation for €5,000"</p>
+        </div>
+    </div>
+
+    <h2 id="features">Features & Examples</h2>
+
+    <h3>📇 Contacts & Companies</h3>
+    <div class="example">
+        <ul>
+            <li>"Find the contact John Smith"</li>
+            <li>"Show me all contacts at Acme Corp"</li>
+            <li>"What's the email for Jane Doe?"</li>
+            <li>"List companies in Brussels"</li>
+        </ul>
+    </div>
+
+    <h3>🤝 Deals & Pipeline</h3>
+    <div class="example">
+        <ul>
+            <li>"Show my open deals"</li>
+            <li>"What deals are in the negotiation phase?"</li>
+            <li>"Move the Acme deal to 'Won'"</li>
+            <li>"Create a deal for €10,000 with Company X"</li>
+        </ul>
+    </div>
+
+    <h3>📝 Quotations</h3>
+    <div class="example">
+        <ul>
+            <li>"List my pending quotations"</li>
+            <li>"Create a quote for the website project"</li>
+            <li>"What quotes did I send last week?"</li>
+        </ul>
+    </div>
+
+    <h3>💰 Invoices</h3>
+    <div class="example">
+        <ul>
+            <li>"Show unpaid invoices"</li>
+            <li>"What's the total outstanding amount?"</li>
+            <li>"Register a payment for invoice #123"</li>
+        </ul>
+    </div>
+
+    <h3>📂 Projects & Tasks</h3>
+    <div class="example">
+        <ul>
+            <li>"List my active projects"</li>
+            <li>"What tasks are due this week?"</li>
+            <li>"Create a task: Call client tomorrow"</li>
+        </ul>
+    </div>
+
+    <h3>⏱️ Time Tracking</h3>
+    <div class="example">
+        <ul>
+            <li>"Log 2 hours on Project X"</li>
+            <li>"How many hours did I track today?"</li>
+            <li>"Show time entries for last week"</li>
+        </ul>
+    </div>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+
+    <h3>Connection Issues</h3>
+    <div class="warning">
+        <strong>"Unable to connect to MCP server"</strong><br>
+        Make sure you've copied the complete URL including <code>https://</code>. Try disconnecting and reconnecting.
+    </div>
+
+    <h3>Permission Errors</h3>
+    <div class="warning">
+        <strong>"Insufficient permissions"</strong><br>
+        Your Teamleader user may not have access to certain features. Check your Teamleader user permissions.
+    </div>
+
+    <h3>Reconnecting</h3>
+    <p>If your connection stops working:</p>
+    <ol>
+        <li>Visit <a href="https://teamleadermcp.weichie.app">teamleadermcp.weichie.app</a></li>
+        <li>Click "Reconnect"</li>
+        <li>Authorize again if prompted</li>
+    </ol>
+
+    <h2 id="faq">Frequently Asked Questions</h2>
+
+    <h3>Is my data secure?</h3>
+    <p>Yes. We use OAuth 2.0 for authentication - we never see your Teamleader password. Your business data (contacts, deals, etc.) is not stored on our servers. See our <a href="/privacy">Privacy Policy</a>.</p>
+
+    <h3>Does it work with Teamleader Orbit?</h3>
+    <p>Currently, Teamleader MCP only supports Teamleader Focus. Orbit support may be added in the future.</p>
+
+    <h3>Can I use it with other AI assistants?</h3>
+    <p>Currently optimized for Claude Desktop. Other MCP-compatible assistants may work but are not officially supported.</p>
+
+    <h3>Is there a cost?</h3>
+    <p>Teamleader MCP is currently free to use.</p>
+
+    <h3>How do I disconnect?</h3>
+    <p>Go to Teamleader → Settings → Integrations → Find "MCP by Weichie.com" → Revoke access.</p>
+
+    <h2>Need Help?</h2>
+    <p>
+        Email: <a href="mailto:support@weichie.com">support@weichie.com</a><br>
+        Website: <a href="https://weichie.com">weichie.com</a>
+    </p>
+
+    <p class="back"><a href="/">← Back to Teamleader MCP</a></p>
+</body>
+</html>

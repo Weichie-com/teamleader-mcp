@@ -1,0 +1,4 @@
+cd /home/loena/clawd/projects/teamleader-mcp
+
+# Replace YOUR-APP-PASSWORD with your Bitbucket app password:
+git push https://yamebe:YOUR-APP-PASSWORD@bitbucket.org/weichieprojects/teamleader-mcp.git main
