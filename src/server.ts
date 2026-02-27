@@ -490,6 +490,10 @@ const TOOLS = [
         payment_term_days: { type: 'number', description: 'Days for payment term' },
         grouped_lines: { type: 'array', description: 'Invoice line items' },
         note: { type: 'string', description: 'Invoice note' },
+        purchase_order_number: { type: 'string', description: 'Purchase order number (PO number)' },
+        for_attention_of_name: { type: 'string', description: 'Name of the person to address the invoice to' },
+        for_attention_of_contact_id: { type: 'string', description: 'Contact UUID for attention of (alternative to name)' },
+        delivery_date: { type: 'string', description: 'Delivery date (YYYY-MM-DD)' },
       },
       required: ['customer_type', 'customer_id', 'department_id', 'payment_term_type', 'grouped_lines'],
     },
@@ -1359,12 +1363,18 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_invoice_draft': {
-          const { customer_type, customer_id, payment_term_type, payment_term_days, ...rest } = args as Record<string, unknown>;
+          const { customer_type, customer_id, payment_term_type, payment_term_days, for_attention_of_name, for_attention_of_contact_id, ...rest } = args as Record<string, unknown>;
+          const invoicee: Record<string, unknown> = {
+            customer: { type: customer_type as 'contact' | 'company', id: customer_id as string },
+          };
+          if (for_attention_of_name) {
+            invoicee.for_attention_of = { name: for_attention_of_name as string };
+          } else if (for_attention_of_contact_id) {
+            invoicee.for_attention_of = { contact_id: for_attention_of_contact_id as string };
+          }
           const input: invoices.InvoiceDraftInput = {
             ...rest as Omit<invoices.InvoiceDraftInput, 'invoicee' | 'payment_term'>,
-            invoicee: {
-              customer: { type: customer_type as 'contact' | 'company', id: customer_id as string },
-            },
+            invoicee: invoicee as invoices.InvoiceDraftInput['invoicee'],
             payment_term: {
               type: payment_term_type as 'cash' | 'end_of_month' | 'after_invoice_date',
               days: payment_term_days as number | undefined,

@@ -108,6 +108,7 @@ export const InvoiceDraftSchema = z.object({
     value: z.unknown(),
   })).optional(),
   document_template_id: z.string().uuid().optional(),
+  delivery_date: z.string().optional().describe('Delivery date (YYYY-MM-DD)'),
 }).strict();
 
 export const InvoiceSendSchema = z.object({
