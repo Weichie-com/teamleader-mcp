@@ -27,6 +27,7 @@ import * as products from './tools/products.js';
 import * as timetracking from './tools/timetracking.js';
 import * as email from './tools/email.js';
 import * as projectsV2 from './tools/projects-v2.js';
+import * as taxRates from './tools/tax-rates.js';
 
 // Tool definitions
 const TOOLS = [
@@ -729,6 +730,22 @@ const TOOLS = [
         id: { type: 'string', description: 'Product UUID' },
       },
       required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // TAX RATES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_tax_rates_list',
+    description: 'List available tax rates from Teamleader Focus. Useful for getting tax_rate_id values needed when creating invoices, quotations, or products. Supports pagination.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        department_id: { type: 'string', description: 'Filter by department UUID' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
     },
   },
 
@@ -1487,6 +1504,17 @@ export function createServer(
           const { id } = args as { id: string };
           await products.deleteProduct(client, id);
           return { content: [{ type: 'text', text: 'Product deleted successfully' }] };
+        }
+
+        // =====================================================================
+        // TAX RATES TOOLS
+        // =====================================================================
+        case 'teamleader_tax_rates_list': {
+          const { page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as taxRates.TaxRatesListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await taxRates.listTaxRates(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 
         // =====================================================================
