@@ -28,6 +28,7 @@ import * as timetracking from './tools/timetracking.js';
 import * as email from './tools/email.js';
 import * as projectsV2 from './tools/projects-v2.js';
 import * as taxRates from './tools/tax-rates.js';
+import * as expenses from './tools/expenses.js';
 
 // Tool definitions
 const TOOLS = [
@@ -747,6 +748,39 @@ const TOOLS = [
       type: 'object',
       properties: {
         department_id: { type: 'string', description: 'Filter by department UUID' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+
+  // ============================================================================
+  // EXPENSES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_expenses_list',
+    description: 'List expenses from Teamleader Focus. Can filter by source type (incoming invoice, credit note, receipt), review status, bookkeeping status, payment status, supplier, department, document date, and paid date. Supports pagination and sorting.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        term: { type: 'string', description: 'Search by document number and supplier name (case-insensitive)' },
+        source_types: { type: 'array', items: { type: 'string', enum: ['incomingInvoice', 'incomingCreditNote', 'receipt'] }, description: 'Filter by source types' },
+        review_statuses: { type: 'array', items: { type: 'string', enum: ['pending', 'approved', 'refused'] }, description: 'Filter by review statuses' },
+        bookkeeping_statuses: { type: 'array', items: { type: 'string', enum: ['sent', 'not_sent'] }, description: 'Filter by bookkeeping statuses' },
+        payment_statuses: { type: 'array', items: { type: 'string', enum: ['paid', 'unpaid'] }, description: 'Filter by payment statuses' },
+        department_ids: { type: 'array', items: { type: 'string' }, description: 'Filter by department UUIDs' },
+        supplier_type: { type: 'string', enum: ['company', 'contact'], description: 'Supplier type (use with supplier_id)' },
+        supplier_id: { type: 'string', description: 'Supplier UUID (use with supplier_type)' },
+        document_date_operator: { type: 'string', enum: ['is_empty', 'is_not_empty', 'equals', 'not_equals', 'before', 'after', 'between'], description: 'Document date filter operator' },
+        document_date_value: { type: 'string', description: 'Document date value (YYYY-MM-DD)' },
+        document_date_start: { type: 'string', description: 'Document date range start (YYYY-MM-DD, for between operator)' },
+        document_date_end: { type: 'string', description: 'Document date range end (YYYY-MM-DD, for between operator)' },
+        paid_at_operator: { type: 'string', enum: ['is_empty', 'is_not_empty', 'equals', 'not_equals', 'before', 'after', 'between'], description: 'Paid date filter operator' },
+        paid_at_value: { type: 'string', description: 'Paid date value (YYYY-MM-DD)' },
+        paid_at_start: { type: 'string', description: 'Paid date range start (YYYY-MM-DD, for between operator)' },
+        paid_at_end: { type: 'string', description: 'Paid date range end (YYYY-MM-DD, for between operator)' },
+        sort_field: { type: 'string', enum: ['document_date'], description: 'Sort field' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
@@ -1524,6 +1558,44 @@ export function createServer(
           const filter = rest as taxRates.TaxRatesListFilter;
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
           const result = await taxRates.listTaxRates(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
+        // =====================================================================
+        // EXPENSES TOOLS
+        // =====================================================================
+        case 'teamleader_expenses_list': {
+          const {
+            supplier_type, supplier_id,
+            document_date_operator, document_date_value, document_date_start, document_date_end,
+            paid_at_operator, paid_at_value, paid_at_start, paid_at_end,
+            sort_field, sort_order,
+            page_size, page_number,
+            ...rest
+          } = args as Record<string, unknown>;
+          const filter: expenses.ExpensesListFilter = { ...rest };
+          if (supplier_type && supplier_id) {
+            filter.supplier = { type: supplier_type as 'company' | 'contact', id: supplier_id as string };
+          }
+          if (document_date_operator) {
+            filter.document_date = {
+              operator: document_date_operator as 'is_empty' | 'is_not_empty' | 'equals' | 'not_equals' | 'before' | 'after' | 'between',
+              value: document_date_value as string,
+              start: document_date_start as string,
+              end: document_date_end as string,
+            };
+          }
+          if (paid_at_operator) {
+            filter.paid_at = {
+              operator: paid_at_operator as 'is_empty' | 'is_not_empty' | 'equals' | 'not_equals' | 'before' | 'after' | 'between',
+              value: paid_at_value as string,
+              start: paid_at_start as string,
+              end: paid_at_end as string,
+            };
+          }
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_field ? [{ field: sort_field as string, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await expenses.listExpenses(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 
