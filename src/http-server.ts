@@ -31,7 +31,8 @@ const MCP_PORT = parseInt(process.env.MCP_PORT ?? '3001', 10);
 const TEAMLEADER_CLIENT_ID = process.env.TEAMLEADER_CLIENT_ID ?? '';
 const TEAMLEADER_CLIENT_SECRET = process.env.TEAMLEADER_CLIENT_SECRET ?? '';
 
-const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+const SESSION_IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
+const SSE_KEEPALIVE_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
 
 const PLAN_LIMITS: Record<string, number | null> = {
   free: 25,
@@ -605,9 +606,30 @@ async function createApp(): Promise<express.Application> {
 
     touchSession(key);
 
+    // Start SSE keepalive pings to prevent session idle cleanup
+    // and keep TCP/proxy connections alive
+    const keepaliveInterval = setInterval(() => {
+      try {
+        if (!res.writableEnded) {
+          res.write(': keepalive\n\n');
+          touchSession(key);
+        } else {
+          clearInterval(keepaliveInterval);
+        }
+      } catch {
+        clearInterval(keepaliveInterval);
+      }
+    }, SSE_KEEPALIVE_INTERVAL_MS);
+
+    res.on('close', () => {
+      clearInterval(keepaliveInterval);
+      log(`SSE connection closed for session: ${key}`);
+    });
+
     try {
       await session.transport.handleRequest(req, res);
     } catch (err) {
+      clearInterval(keepaliveInterval);
       log(`Error handling GET /mcp/${tenantId}: ${err}`);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Internal server error' });
