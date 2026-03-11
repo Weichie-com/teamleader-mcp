@@ -403,6 +403,12 @@ async function createApp(): Promise<express.Application> {
   // Parse JSON bodies for MCP protocol messages
   app.use(express.json());
 
+  // Request logging for MCP endpoint debugging
+  app.use('/mcp', (req: Request, _res: Response, next) => {
+    log(`[DEBUG] ${req.method} ${req.url} — Accept: ${req.headers['accept']} | Session: ${req.headers['mcp-session-id'] ?? 'none'} | Content-Type: ${req.headers['content-type']} | User-Agent: ${req.headers['user-agent']}`);
+    next();
+  });
+
   // CORS headers for MCP protocol
   app.use((_req: Request, res: Response, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
