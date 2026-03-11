@@ -508,8 +508,14 @@ async function createApp(): Promise<express.Application> {
           }
           return;
         }
-        // Session not found - fall through to create a new one
-        log(`Stale session ID ${existingSessionId} for tenant ${tenantId}, creating new session`);
+        // Session not found — tell the client to re-initialize
+        log(`Stale session ID ${existingSessionId} for tenant ${tenantId}, returning 404 to trigger re-init`);
+        res.status(404).json({
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Session not found. Please re-initialize.' },
+          id: (req.body as Record<string, unknown>)?.id ?? null,
+        });
+        return;
       }
 
       // Decrypt tokens
