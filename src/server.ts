@@ -29,6 +29,14 @@ import * as email from './tools/email.js';
 import * as projectsV2 from './tools/projects-v2.js';
 import * as taxRates from './tools/tax-rates.js';
 import * as expenses from './tools/expenses.js';
+import * as subscriptions from './tools/subscriptions.js';
+import * as creditNotes from './tools/credit-notes.js';
+import * as notes from './tools/notes.js';
+import * as users from './tools/users.js';
+import * as calls from './tools/calls.js';
+import * as tags from './tools/tags.js';
+import * as customFields from './tools/custom-fields.js';
+import * as tasks from './tools/tasks.js';
 
 // Tool definitions
 const TOOLS = [
@@ -1112,6 +1120,508 @@ const TOOLS = [
       required: ['id'],
     },
   },
+
+  // ============================================================================
+  // SUBSCRIPTIONS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_subscriptions_list',
+    description: 'List subscriptions from Teamleader Focus. Can filter by status (active/deactivated/cancelled), customer, department, or search term. Supports pagination and sorting.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        term: { type: 'string', description: 'Search term' },
+        status: { type: 'array', items: { type: 'string', enum: ['active', 'deactivated', 'cancelled'] }, description: 'Filter by status' },
+        department_id: { type: 'string', description: 'Filter by department UUID' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+        updated_since: { type: 'string', description: 'Only return subscriptions updated after this date' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+        sort_by: { type: 'string', description: 'Field to sort by' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_subscription_info',
+    description: 'Get detailed information about a specific subscription.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Subscription UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_subscription_create',
+    description: 'Create a new subscription in Teamleader Focus for recurring invoicing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Subscription title (required)' },
+        invoicee: { type: 'object', description: 'Customer details: {customer: {type, id}, for_attention_of?} (required)' },
+        department_id: { type: 'string', description: 'Department UUID (required)' },
+        payment_term: { type: 'object', description: 'Payment term: {type: cash|end_of_month|after_invoice_date, days?} (required)' },
+        grouped_lines: { type: 'array', description: 'Line items grouped by section (required)' },
+        starts_on: { type: 'string', description: 'Start date YYYY-MM-DD (required)' },
+        repeat_after: { type: 'object', description: 'Repeat interval: {amount, unit: day|week|month|year} (required)' },
+        currency: { type: 'object', description: 'Currency: {code, exchange_rate?}' },
+        note: { type: 'string', description: 'Note' },
+        next_renewal_date: { type: 'string', description: 'Next renewal date YYYY-MM-DD' },
+        send_automatically: { type: 'boolean', description: 'Auto-send invoices' },
+        document_template_id: { type: 'string', description: 'Document template UUID' },
+      },
+      required: ['title', 'invoicee', 'department_id', 'payment_term', 'grouped_lines', 'starts_on', 'repeat_after'],
+    },
+  },
+  {
+    name: 'teamleader_subscription_update',
+    description: 'Update an existing subscription.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Subscription UUID (required)' },
+        title: { type: 'string', description: 'Subscription title' },
+        invoicee: { type: 'object', description: 'Customer details' },
+        department_id: { type: 'string', description: 'Department UUID' },
+        payment_term: { type: 'object', description: 'Payment term' },
+        grouped_lines: { type: 'array', description: 'Line items' },
+        repeat_after: { type: 'object', description: 'Repeat interval' },
+        currency: { type: 'object', description: 'Currency' },
+        note: { type: 'string', description: 'Note' },
+        next_renewal_date: { type: 'string', description: 'Next renewal date' },
+        send_automatically: { type: 'boolean', description: 'Auto-send invoices' },
+        document_template_id: { type: 'string', description: 'Document template UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_subscription_deactivate',
+    description: 'Deactivate a subscription. It will no longer generate invoices.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Subscription UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_subscription_delete',
+    description: 'Delete a subscription permanently.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Subscription UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // CREDIT NOTES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_credit_notes_list',
+    description: 'List credit notes from Teamleader Focus. Can filter by status (draft/booked), customer, department, invoice, or search term.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        term: { type: 'string', description: 'Search term' },
+        status: { type: 'string', enum: ['draft', 'booked'], description: 'Filter by status' },
+        department_id: { type: 'string', description: 'Filter by department UUID' },
+        invoice_id: { type: 'string', description: 'Filter by linked invoice UUID' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+        updated_since: { type: 'string', description: 'Only return credit notes updated after this date' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+        sort_by: { type: 'string', description: 'Field to sort by' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_credit_note_info',
+    description: 'Get detailed information about a specific credit note.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Credit note UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_credit_note_create',
+    description: 'Create a new credit note in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        credit_note_date: { type: 'string', description: 'Credit note date YYYY-MM-DD (required)' },
+        department_id: { type: 'string', description: 'Department UUID (required)' },
+        invoicee: { type: 'object', description: 'Customer details: {customer: {type, id}, for_attention_of?} (required)' },
+        grouped_lines: { type: 'array', description: 'Line items grouped by section (required)' },
+        payment_term: { type: 'object', description: 'Payment term: {type, days?} (required)' },
+        note: { type: 'string', description: 'Note' },
+        invoice_id: { type: 'string', description: 'Link to original invoice UUID' },
+        document_template_id: { type: 'string', description: 'Document template UUID' },
+      },
+      required: ['credit_note_date', 'department_id', 'invoicee', 'grouped_lines', 'payment_term'],
+    },
+  },
+  {
+    name: 'teamleader_credit_note_download',
+    description: 'Get download URL for a credit note PDF.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Credit note UUID (required)' },
+        format: { type: 'string', enum: ['pdf'], description: 'Download format (default: pdf)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // NOTES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_notes_list',
+    description: 'List internal notes attached to a contact, company, deal, project, milestone, or ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+      required: ['subject_type', 'subject_id'],
+    },
+  },
+  {
+    name: 'teamleader_note_info',
+    description: 'Get detailed information about a specific note.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Note UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_note_create',
+    description: 'Create an internal note on a contact, company, deal, project, milestone, or ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        content: { type: 'string', description: 'Note text content (required)' },
+        reminder_at: { type: 'string', description: 'Reminder datetime (optional)' },
+      },
+      required: ['subject_type', 'subject_id', 'content'],
+    },
+  },
+  {
+    name: 'teamleader_note_update',
+    description: 'Update an existing note.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Note UUID (required)' },
+        content: { type: 'string', description: 'Updated note text (required)' },
+        reminder_at: { type: 'string', description: 'Reminder datetime, or null to remove' },
+      },
+      required: ['id', 'content'],
+    },
+  },
+  {
+    name: 'teamleader_note_delete',
+    description: 'Delete a note.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Note UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // USERS, TEAMS & DEPARTMENTS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_users_list',
+    description: 'List users in Teamleader Focus. Can filter by status (active/deactivated) or search term.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        term: { type: 'string', description: 'Search term' },
+        status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_user_info',
+    description: 'Get detailed information about a specific user.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'User UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_user_me',
+    description: 'Get the currently authenticated user.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'teamleader_teams_list',
+    description: 'List all teams in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'teamleader_departments_list',
+    description: 'List all departments in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+
+  // ============================================================================
+  // CALLS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_calls_list',
+    description: 'List logged calls from Teamleader Focus. Filter by subject (contact, company, or deal).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+      required: ['subject_type', 'subject_id'],
+    },
+  },
+  {
+    name: 'teamleader_call_info',
+    description: 'Get detailed information about a specific call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Call UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_call_create',
+    description: 'Log a call on a contact, company, or deal.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        description: { type: 'string', description: 'Call description (required)' },
+        made_on: { type: 'string', description: 'When the call was made (datetime, required)' },
+        duration: { type: 'number', description: 'Call duration in seconds (required)' },
+        outcome_id: { type: 'string', description: 'Call outcome UUID (optional)' },
+        note: { type: 'string', description: 'Additional note (optional)' },
+      },
+      required: ['subject_type', 'subject_id', 'description', 'made_on', 'duration'],
+    },
+  },
+  {
+    name: 'teamleader_call_update',
+    description: 'Update a logged call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Call UUID (required)' },
+        description: { type: 'string', description: 'Call description' },
+        made_on: { type: 'string', description: 'When the call was made' },
+        duration: { type: 'number', description: 'Call duration in seconds' },
+        outcome_id: { type: 'string', description: 'Call outcome UUID' },
+        note: { type: 'string', description: 'Additional note' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_call_delete',
+    description: 'Delete a logged call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Call UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // TAGS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_tags_list',
+    description: 'List all tags in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+    },
+  },
+
+  // ============================================================================
+  // CUSTOM FIELDS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_custom_fields_list',
+    description: 'List custom field definitions. Filter by context (entity type they belong to).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        context: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'product', 'invoice', 'subscription', 'creditNote', 'ticket'], description: 'Entity type to list custom fields for' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_custom_field_info',
+    description: 'Get detailed information about a specific custom field definition.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Custom field definition UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // TASKS TOOLS (standalone)
+  // ============================================================================
+  {
+    name: 'teamleader_tasks_list',
+    description: 'List standalone tasks. Can filter by assignee, customer, status, or due date.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        term: { type: 'string', description: 'Search term' },
+        assignee_id: { type: 'string', description: 'Filter by assignee user UUID' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+        status: { type: 'string', enum: ['to_do', 'in_progress', 'done', 'blocked'], description: 'Filter by status' },
+        due_date_before: { type: 'string', description: 'Due before date (YYYY-MM-DD)' },
+        due_date_after: { type: 'string', description: 'Due after date (YYYY-MM-DD)' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+        sort_by: { type: 'string', description: 'Field to sort by' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_task_info',
+    description: 'Get detailed information about a specific standalone task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_task_create',
+    description: 'Create a new standalone task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Task title (required)' },
+        description: { type: 'string', description: 'Task description' },
+        due_on: { type: 'string', description: 'Due date (YYYY-MM-DD)' },
+        assignee_type: { type: 'string', enum: ['user'], description: 'Assignee type' },
+        assignee_id: { type: 'string', description: 'Assignee user UUID' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'teamleader_task_update',
+    description: 'Update a standalone task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+        title: { type: 'string', description: 'Task title' },
+        description: { type: 'string', description: 'Task description' },
+        due_on: { type: 'string', description: 'Due date (YYYY-MM-DD)' },
+        assignee_type: { type: 'string', enum: ['user'], description: 'Assignee type' },
+        assignee_id: { type: 'string', description: 'Assignee user UUID' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_task_complete',
+    description: 'Mark a standalone task as complete.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_task_reopen',
+    description: 'Reopen a completed standalone task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_task_delete',
+    description: 'Delete a standalone task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
 ];
 
 /**
@@ -1758,6 +2268,290 @@ export function createServer(
           return { content: [{ type: 'text', text: 'Task updated successfully' }] };
         }
         
+        // =====================================================================
+        // SUBSCRIPTIONS TOOLS
+        // =====================================================================
+        case 'teamleader_subscriptions_list': {
+          const { sort_by, sort_order, page_size, page_number, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const filter: Record<string, unknown> = { ...rest };
+          if (customer_type && customer_id) {
+            filter.customer = { type: customer_type, id: customer_id };
+          }
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as string, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await subscriptions.listSubscriptions(client, filter as subscriptions.SubscriptionsListFilter, page, sort);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_subscription_info': {
+          const { id } = args as { id: string };
+          const result = await subscriptions.getSubscriptionInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_subscription_create': {
+          const input = args as subscriptions.SubscriptionCreateInput;
+          const result = await subscriptions.createSubscription(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_subscription_update': {
+          const input = args as subscriptions.SubscriptionUpdateInput;
+          await subscriptions.updateSubscription(client, input);
+          return { content: [{ type: 'text', text: 'Subscription updated successfully' }] };
+        }
+        case 'teamleader_subscription_deactivate': {
+          const { id } = args as { id: string };
+          await subscriptions.deactivateSubscription(client, id);
+          return { content: [{ type: 'text', text: 'Subscription deactivated successfully' }] };
+        }
+        case 'teamleader_subscription_delete': {
+          const { id } = args as { id: string };
+          await subscriptions.deleteSubscription(client, id);
+          return { content: [{ type: 'text', text: 'Subscription deleted successfully' }] };
+        }
+
+        // =====================================================================
+        // CREDIT NOTES TOOLS
+        // =====================================================================
+        case 'teamleader_credit_notes_list': {
+          const { sort_by, sort_order, page_size, page_number, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const filter: Record<string, unknown> = { ...rest };
+          if (customer_type && customer_id) {
+            filter.customer = { type: customer_type, id: customer_id };
+          }
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as string, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await creditNotes.listCreditNotes(client, filter as creditNotes.CreditNotesListFilter, page, sort);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_credit_note_info': {
+          const { id } = args as { id: string };
+          const result = await creditNotes.getCreditNoteInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_credit_note_create': {
+          const input = args as creditNotes.CreditNoteCreateInput;
+          const result = await creditNotes.createCreditNote(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_credit_note_download': {
+          const { id, format } = args as { id: string; format?: 'pdf' };
+          const result = await creditNotes.downloadCreditNote(client, id, format);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
+        // =====================================================================
+        // NOTES TOOLS
+        // =====================================================================
+        case 'teamleader_notes_list': {
+          const { subject_type, subject_id, page_size, page_number } = args as {
+            subject_type: string;
+            subject_id: string;
+            page_size?: number;
+            page_number?: number;
+          };
+          const filter = { subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id } };
+          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const result = await notes.listNotes(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_note_info': {
+          const { id } = args as { id: string };
+          const result = await notes.getNoteInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_note_create': {
+          const { subject_type, subject_id, content, reminder_at } = args as {
+            subject_type: string;
+            subject_id: string;
+            content: string;
+            reminder_at?: string;
+          };
+          const input = {
+            subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id },
+            content,
+            reminder_at,
+          };
+          const result = await notes.createNote(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_note_update': {
+          const input = args as notes.NoteUpdateInput;
+          await notes.updateNote(client, input);
+          return { content: [{ type: 'text', text: 'Note updated successfully' }] };
+        }
+        case 'teamleader_note_delete': {
+          const { id } = args as { id: string };
+          await notes.deleteNote(client, id);
+          return { content: [{ type: 'text', text: 'Note deleted successfully' }] };
+        }
+
+        // =====================================================================
+        // USERS, TEAMS & DEPARTMENTS TOOLS
+        // =====================================================================
+        case 'teamleader_users_list': {
+          const { page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as users.UsersListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await users.listUsers(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_user_info': {
+          const { id } = args as { id: string };
+          const result = await users.getUserInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_user_me': {
+          const result = await users.getCurrentUser(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_teams_list': {
+          const result = await users.listTeams(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_departments_list': {
+          const result = await users.listDepartments(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
+        // =====================================================================
+        // CALLS TOOLS
+        // =====================================================================
+        case 'teamleader_calls_list': {
+          const { subject_type, subject_id, page_size, page_number } = args as {
+            subject_type: string;
+            subject_id: string;
+            page_size?: number;
+            page_number?: number;
+          };
+          const filter = { subject: { type: subject_type as 'contact' | 'company' | 'deal', id: subject_id } };
+          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const result = await calls.listCalls(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_call_info': {
+          const { id } = args as { id: string };
+          const result = await calls.getCallInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_call_create': {
+          const { subject_type, subject_id, description, made_on, duration, outcome_id, note } = args as {
+            subject_type: string;
+            subject_id: string;
+            description: string;
+            made_on: string;
+            duration: number;
+            outcome_id?: string;
+            note?: string;
+          };
+          const input = {
+            subject: { type: subject_type as 'contact' | 'company' | 'deal', id: subject_id },
+            description,
+            made_on,
+            duration,
+            outcome_id,
+            note,
+          };
+          const result = await calls.createCall(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_call_update': {
+          const input = args as calls.CallUpdateInput;
+          await calls.updateCall(client, input);
+          return { content: [{ type: 'text', text: 'Call updated successfully' }] };
+        }
+        case 'teamleader_call_delete': {
+          const { id } = args as { id: string };
+          await calls.deleteCall(client, id);
+          return { content: [{ type: 'text', text: 'Call deleted successfully' }] };
+        }
+
+        // =====================================================================
+        // TAGS TOOLS
+        // =====================================================================
+        case 'teamleader_tags_list': {
+          const { page_size, page_number } = args as { page_size?: number; page_number?: number };
+          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const result = await tags.listTags(client, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
+        // =====================================================================
+        // CUSTOM FIELDS TOOLS
+        // =====================================================================
+        case 'teamleader_custom_fields_list': {
+          const { page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const filter = rest as customFields.CustomFieldsListFilter;
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const result = await customFields.listCustomFields(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_custom_field_info': {
+          const { id } = args as { id: string };
+          const result = await customFields.getCustomFieldInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
+        // =====================================================================
+        // TASKS TOOLS (standalone)
+        // =====================================================================
+        case 'teamleader_tasks_list': {
+          const { sort_by, sort_order, page_size, page_number, customer_type, customer_id, assignee_id, ...rest } = args as Record<string, unknown>;
+          const filter: Record<string, unknown> = { ...rest };
+          if (customer_type && customer_id) {
+            filter.customer = { type: customer_type, id: customer_id };
+          }
+          if (assignee_id) {
+            filter.assignee_id = assignee_id;
+          }
+          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
+          const sort = sort_by ? [{ field: sort_by as string, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await tasks.listTasks(client, filter as tasks.TasksListFilter, page, sort);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_task_info': {
+          const { id } = args as { id: string };
+          const result = await tasks.getTaskInfo(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_task_create': {
+          const { assignee_type, assignee_id, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const input: Record<string, unknown> = { ...rest };
+          if (assignee_type && assignee_id) {
+            input.assignee = { type: assignee_type, id: assignee_id };
+          }
+          if (customer_type && customer_id) {
+            input.customer = { type: customer_type, id: customer_id };
+          }
+          const result = await tasks.createTask(client, input as tasks.TaskCreateInput);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_task_update': {
+          const { assignee_type, assignee_id, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const input: Record<string, unknown> = { ...rest };
+          if (assignee_type && assignee_id) {
+            input.assignee = { type: assignee_type, id: assignee_id };
+          }
+          if (customer_type && customer_id) {
+            input.customer = { type: customer_type, id: customer_id };
+          }
+          await tasks.updateTask(client, input as tasks.TaskUpdateInput);
+          return { content: [{ type: 'text', text: 'Task updated successfully' }] };
+        }
+        case 'teamleader_task_complete': {
+          const { id } = args as { id: string };
+          await tasks.completeTask(client, id);
+          return { content: [{ type: 'text', text: 'Task completed successfully' }] };
+        }
+        case 'teamleader_task_reopen': {
+          const { id } = args as { id: string };
+          await tasks.reopenTask(client, id);
+          return { content: [{ type: 'text', text: 'Task reopened successfully' }] };
+        }
+        case 'teamleader_task_delete': {
+          const { id } = args as { id: string };
+          await tasks.deleteTask(client, id);
+          return { content: [{ type: 'text', text: 'Task deleted successfully' }] };
+        }
+
         default:
           throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
       }

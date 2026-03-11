@@ -278,63 +278,6 @@ export const mockEvents = {
 // USERS MOCKS
 // ============================================================================
 
-export const mockUsers = {
-  me: {
-    data: {
-      id: 'user-uuid-1',
-      account: {
-        type: 'account',
-        id: 'account-uuid-1',
-      },
-      first_name: 'Test',
-      last_name: 'User',
-      email: 'test@example.com',
-      email_verification_status: 'confirmed',
-      telephones: [],
-      language: 'nl-BE',
-      function: 'Developer',
-      time_zone: 'Europe/Brussels',
-      preferences: {
-        invoiceable: true,
-        historic_time_tracking_limit: null,
-        whitelabeling: true,
-      },
-    },
-  },
-
-  list: {
-    data: [
-      {
-        id: 'user-uuid-1',
-        account: {
-          type: 'account',
-          id: 'account-uuid-1',
-        },
-        first_name: 'Test',
-        last_name: 'User',
-        email: 'test@example.com',
-        telephones: [],
-        language: 'nl',
-        function: 'Developer',
-        status: 'active',
-        teams: [
-          {
-            type: 'team',
-            id: 'team-uuid-1',
-          },
-        ],
-      },
-    ],
-    meta: {
-      page: {
-        size: 20,
-        number: 1,
-      },
-      matches: 1,
-    },
-  },
-};
-
 // ============================================================================
 // INVOICES MOCKS - Based on official API structure
 // ============================================================================
@@ -1715,6 +1658,173 @@ export const mockTaxRates = {
 };
 
 // ============================================================================
+// SUBSCRIPTIONS MOCKS - Based on official API structure
+// ============================================================================
+
+export const mockSubscriptions = {
+  list: {
+    data: [
+      {
+        id: 'subscription-uuid-1',
+        title: 'Monthly Hosting Package',
+        department: {
+          type: 'department',
+          id: 'department-uuid-1',
+        },
+        status: 'active',
+        invoicee: {
+          name: 'Acme Corporation',
+          vat_number: 'BE0899623035',
+          customer: {
+            type: 'company',
+            id: 'company-uuid-1',
+          },
+          for_attention_of: null,
+        },
+        starts_on: '2026-01-01',
+        repeat_after: {
+          amount: 1,
+          unit: 'month',
+        },
+        next_renewal_date: '2026-04-01',
+        send_automatically: true,
+        total: {
+          tax_exclusive: {
+            amount: 250.00,
+            currency: 'EUR',
+          },
+          tax_inclusive: {
+            amount: 302.50,
+            currency: 'EUR',
+          },
+        },
+        created_at: '2025-12-15T10:00:00+01:00',
+        updated_at: '2026-02-28T14:00:00+01:00',
+      },
+      {
+        id: 'subscription-uuid-2',
+        title: 'Annual Support Contract',
+        department: {
+          type: 'department',
+          id: 'department-uuid-1',
+        },
+        status: 'deactivated',
+        invoicee: {
+          name: 'Small Business Inc',
+          vat_number: null,
+          customer: {
+            type: 'company',
+            id: 'company-uuid-2',
+          },
+          for_attention_of: null,
+        },
+        starts_on: '2025-06-01',
+        repeat_after: {
+          amount: 1,
+          unit: 'year',
+        },
+        next_renewal_date: null,
+        send_automatically: false,
+        total: {
+          tax_exclusive: {
+            amount: 1200.00,
+            currency: 'EUR',
+          },
+          tax_inclusive: {
+            amount: 1452.00,
+            currency: 'EUR',
+          },
+        },
+        created_at: '2025-05-20T09:00:00+02:00',
+        updated_at: '2026-01-10T11:30:00+01:00',
+      },
+    ],
+    meta: {
+      page: {
+        size: 20,
+        number: 1,
+      },
+      matches: 2,
+    },
+  },
+
+  info: {
+    data: {
+      id: 'subscription-uuid-1',
+      title: 'Monthly Hosting Package',
+      department: {
+        type: 'department',
+        id: 'department-uuid-1',
+      },
+      status: 'active',
+      invoicee: {
+        name: 'Acme Corporation',
+        vat_number: 'BE0899623035',
+        customer: {
+          type: 'company',
+          id: 'company-uuid-1',
+        },
+        for_attention_of: null,
+      },
+      starts_on: '2026-01-01',
+      repeat_after: {
+        amount: 1,
+        unit: 'month',
+      },
+      next_renewal_date: '2026-04-01',
+      send_automatically: true,
+      total: {
+        tax_exclusive: {
+          amount: 250.00,
+          currency: 'EUR',
+        },
+        tax_inclusive: {
+          amount: 302.50,
+          currency: 'EUR',
+        },
+      },
+      grouped_lines: [
+        {
+          section: {
+            title: 'Hosting Services',
+          },
+          line_items: [
+            {
+              product: null,
+              quantity: 1,
+              description: 'Web Hosting - Premium Plan',
+              extended_description: null,
+              unit: null,
+              unit_price: {
+                amount: 250.00,
+                tax: 'excluding',
+              },
+              tax: {
+                type: 'taxRate',
+                id: 'tax-rate-uuid-21',
+              },
+              discount: null,
+            },
+          ],
+        },
+      ],
+      payment_term: {
+        type: 'cash',
+      },
+      note: 'Auto-renewing hosting subscription',
+      currency: 'EUR',
+      created_at: '2025-12-15T10:00:00+01:00',
+      updated_at: '2026-02-28T14:00:00+01:00',
+    },
+  },
+
+  create: {
+    type: 'subscription',
+    id: 'new-subscription-uuid',
+  },
+};
+
+// ============================================================================
 // HELPER FUNCTION - Create mock fetch for testing
 // ============================================================================
 
@@ -1746,3 +1856,640 @@ export function createMockFetch(responses: Record<string, unknown>) {
     });
   };
 }
+
+// ============================================================================
+// USERS MOCKS - Based on official API structure
+// ============================================================================
+
+export const mockUsers = {
+  list: {
+    data: [
+      {
+        id: 'user-uuid-1',
+        account: {
+          type: 'account',
+          id: 'account-uuid-1',
+        },
+        first_name: 'Johan',
+        last_name: 'De Smedt',
+        email: 'johan.desmedt@example.com',
+        language: 'nl',
+        status: 'active',
+        function: 'Developer',
+        phone_numbers: [
+          {
+            type: 'phone',
+            number: '+32 471 12 34 56',
+          },
+        ],
+        avatar_url: 'https://example.com/avatars/johan.jpg',
+      },
+      {
+        id: 'user-uuid-2',
+        account: {
+          type: 'account',
+          id: 'account-uuid-1',
+        },
+        first_name: 'Marie',
+        last_name: 'Janssen',
+        email: 'marie.janssen@example.com',
+        language: 'nl',
+        status: 'deactivated',
+        function: 'Designer',
+        phone_numbers: [],
+        avatar_url: null,
+      },
+    ],
+    meta: {
+      page: {
+        size: 20,
+        number: 1,
+      },
+      matches: 2,
+    },
+  },
+
+  info: {
+    data: {
+      id: 'user-uuid-1',
+      account: {
+        type: 'account',
+        id: 'account-uuid-1',
+      },
+      first_name: 'Johan',
+      last_name: 'De Smedt',
+      email: 'johan.desmedt@example.com',
+      language: 'nl',
+      status: 'active',
+      function: 'Developer',
+      phone_numbers: [
+        {
+          type: 'phone',
+          number: '+32 471 12 34 56',
+        },
+      ],
+      avatar_url: 'https://example.com/avatars/johan.jpg',
+    },
+  },
+
+  me: {
+    data: {
+      id: 'user-uuid-1',
+      account: {
+        type: 'account',
+        id: 'account-uuid-1',
+      },
+      first_name: 'Johan',
+      last_name: 'De Smedt',
+      email: 'johan.desmedt@example.com',
+      language: 'nl',
+      status: 'active',
+      function: 'Developer',
+      phone_numbers: [
+        {
+          type: 'phone',
+          number: '+32 471 12 34 56',
+        },
+      ],
+      avatar_url: 'https://example.com/avatars/johan.jpg',
+    },
+  },
+
+  teams: {
+    data: [
+      {
+        id: 'team-uuid-1',
+        name: 'Development Team',
+        members: [
+          {
+            type: 'user',
+            id: 'user-uuid-1',
+          },
+          {
+            type: 'user',
+            id: 'user-uuid-2',
+          },
+        ],
+      },
+    ],
+  },
+
+  departments: {
+    data: [
+      {
+        id: 'department-uuid-1',
+        name: 'Main Department',
+        currency: 'EUR',
+        vat_number: 'BE0899623035',
+        status: 'active',
+      },
+    ],
+  },
+};
+
+// ============================================================================
+// NOTES MOCKS - Based on official API structure
+// ============================================================================
+
+export const mockNotes = {
+  list: {
+    data: [
+      {
+        id: 'note-uuid-1',
+        subject: {
+          type: 'contact',
+          id: 'contact-uuid-1',
+        },
+        content: 'Follow up on the proposal by end of week.',
+        reminder_at: '2026-02-10T09:00:00+01:00',
+        created_at: '2026-02-01T10:30:00+01:00',
+        updated_at: '2026-02-01T10:30:00+01:00',
+        creator: {
+          type: 'user',
+          id: 'user-uuid-1',
+        },
+      },
+      {
+        id: 'note-uuid-2',
+        subject: {
+          type: 'contact',
+          id: 'contact-uuid-1',
+        },
+        content: 'Client prefers email communication over phone.',
+        reminder_at: null,
+        created_at: '2026-01-20T14:00:00+01:00',
+        updated_at: '2026-01-25T09:15:00+01:00',
+        creator: {
+          type: 'user',
+          id: 'user-uuid-1',
+        },
+      },
+    ],
+    meta: {
+      page: {
+        size: 20,
+        number: 1,
+      },
+      matches: 2,
+    },
+  },
+
+  info: {
+    data: {
+      id: 'note-uuid-1',
+      subject: {
+        type: 'contact',
+        id: 'contact-uuid-1',
+      },
+      content: 'Follow up on the proposal by end of week.',
+      reminder_at: '2026-02-10T09:00:00+01:00',
+      created_at: '2026-02-01T10:30:00+01:00',
+      updated_at: '2026-02-01T10:30:00+01:00',
+      creator: {
+        type: 'user',
+        id: 'user-uuid-1',
+      },
+    },
+  },
+
+  create: {
+    type: 'note',
+    id: 'new-note-uuid',
+  },
+};
+
+// ============================================================================
+// CREDIT NOTES MOCKS - Based on official API structure
+// ============================================================================
+
+export const mockCreditNotes = {
+  list: {
+    data: [
+      {
+        id: 'credit-note-uuid-1',
+        department: {
+          type: 'department',
+          id: 'department-uuid-1',
+        },
+        credit_note_number: null,
+        credit_note_date: '2026-02-15',
+        status: 'draft',
+        invoice: {
+          type: 'invoice',
+          id: 'invoice-uuid-1',
+        },
+        invoicee: {
+          name: 'Acme Corporation',
+          vat_number: 'BE0899623035',
+          customer: {
+            type: 'company',
+            id: 'company-uuid-1',
+          },
+          for_attention_of: null,
+          email: 'invoices@acme.com',
+        },
+        total: {
+          tax_exclusive: {
+            amount: 500.00,
+            currency: 'EUR',
+          },
+          tax_inclusive: {
+            amount: 605.00,
+            currency: 'EUR',
+          },
+          payable: {
+            amount: 605.00,
+            currency: 'EUR',
+          },
+          taxes: [
+            {
+              rate: 0.21,
+              taxable: {
+                amount: 500.00,
+                currency: 'EUR',
+              },
+              tax: {
+                amount: 105.00,
+                currency: 'EUR',
+              },
+            },
+          ],
+        },
+        currency_exchange_rate: {
+          from: 'EUR',
+          to: 'EUR',
+          rate: 1,
+        },
+        file: null,
+        created_at: '2026-02-15T10:00:00+01:00',
+        updated_at: '2026-02-15T10:00:00+01:00',
+      },
+      {
+        id: 'credit-note-uuid-2',
+        department: {
+          type: 'department',
+          id: 'department-uuid-1',
+        },
+        credit_note_number: 'CN-2026 / 1',
+        credit_note_date: '2026-02-01',
+        status: 'booked',
+        invoice: {
+          type: 'invoice',
+          id: 'invoice-uuid-2',
+        },
+        invoicee: {
+          name: 'Small Business Inc',
+          vat_number: null,
+          customer: {
+            type: 'company',
+            id: 'company-uuid-2',
+          },
+          for_attention_of: null,
+          email: 'contact@smallbiz.com',
+        },
+        total: {
+          tax_exclusive: {
+            amount: 250.00,
+            currency: 'EUR',
+          },
+          tax_inclusive: {
+            amount: 302.50,
+            currency: 'EUR',
+          },
+          payable: {
+            amount: 302.50,
+            currency: 'EUR',
+          },
+          taxes: [
+            {
+              rate: 0.21,
+              taxable: {
+                amount: 250.00,
+                currency: 'EUR',
+              },
+              tax: {
+                amount: 52.50,
+                currency: 'EUR',
+              },
+            },
+          ],
+        },
+        currency_exchange_rate: {
+          from: 'EUR',
+          to: 'EUR',
+          rate: 1,
+        },
+        file: {
+          type: 'file',
+          id: 'file-uuid-1',
+        },
+        created_at: '2026-02-01T09:00:00+01:00',
+        updated_at: '2026-02-01T12:00:00+01:00',
+      },
+    ],
+    meta: {
+      page: {
+        size: 20,
+        number: 1,
+      },
+      matches: 2,
+    },
+  },
+
+  info: {
+    data: {
+      id: 'credit-note-uuid-1',
+      department: {
+        type: 'department',
+        id: 'department-uuid-1',
+      },
+      credit_note_number: null,
+      credit_note_date: '2026-02-15',
+      status: 'draft',
+      invoice: {
+        type: 'invoice',
+        id: 'invoice-uuid-1',
+      },
+      invoicee: {
+        name: 'Acme Corporation',
+        vat_number: 'BE0899623035',
+        customer: {
+          type: 'company',
+          id: 'company-uuid-1',
+        },
+        for_attention_of: null,
+        email: 'invoices@acme.com',
+      },
+      total: {
+        tax_exclusive: {
+          amount: 500.00,
+          currency: 'EUR',
+        },
+        tax_inclusive: {
+          amount: 605.00,
+          currency: 'EUR',
+        },
+        payable: {
+          amount: 605.00,
+          currency: 'EUR',
+        },
+        taxes: [
+          {
+            rate: 0.21,
+            taxable: {
+              amount: 500.00,
+              currency: 'EUR',
+            },
+            tax: {
+              amount: 105.00,
+              currency: 'EUR',
+            },
+          },
+        ],
+      },
+      grouped_lines: [
+        {
+          section: {
+            title: 'Refund Items',
+          },
+          line_items: [
+            {
+              product: null,
+              product_category: null,
+              quantity: 5,
+              description: 'Refund for unused consulting hours',
+              extended_description: null,
+              unit: null,
+              unit_price: {
+                amount: 100.00,
+                tax: 'excluding',
+              },
+              tax: {
+                type: 'taxRate',
+                id: 'tax-rate-uuid-21',
+              },
+              discount: null,
+              total: {
+                tax_exclusive: {
+                  amount: 500.00,
+                  currency: 'EUR',
+                },
+                tax_exclusive_before_discount: {
+                  amount: 500.00,
+                  currency: 'EUR',
+                },
+                tax_inclusive: {
+                  amount: 605.00,
+                  currency: 'EUR',
+                },
+                tax_inclusive_before_discount: {
+                  amount: 605.00,
+                  currency: 'EUR',
+                },
+              },
+            },
+          ],
+        },
+      ],
+      payment_term: {
+        type: 'cash',
+      },
+      note: 'Refund for overpayment',
+      currency_exchange_rate: {
+        from: 'EUR',
+        to: 'EUR',
+        rate: 1,
+      },
+      file: null,
+      created_at: '2026-02-15T10:00:00+01:00',
+      updated_at: '2026-02-15T10:00:00+01:00',
+    },
+  },
+
+  create: {
+    type: 'creditNote',
+    id: 'new-credit-note-uuid',
+  },
+
+  download: {
+    data: {
+      location: 'https://cdn.teamleader.eu/credit-note.pdf',
+    },
+  },
+};
+
+// ============================================================================
+// CALLS MOCKS
+// ============================================================================
+
+export const mockCalls = {
+  list: {
+    data: [
+      {
+        id: 'call-uuid-1',
+        subject: { type: 'contact', id: 'contact-uuid-1' },
+        description: 'Follow-up call about project',
+        outcome: { type: 'callOutcome', id: 'outcome-uuid-1' },
+        made_on: '2026-02-20T14:00:00+01:00',
+        duration: 300,
+        note: 'Client is interested in the proposal',
+        creator: { type: 'user', id: 'user-uuid-1' },
+        created_at: '2026-02-20T14:05:00+01:00',
+        updated_at: '2026-02-20T14:05:00+01:00',
+      },
+      {
+        id: 'call-uuid-2',
+        subject: { type: 'company', id: 'company-uuid-1' },
+        description: 'Cold call',
+        outcome: null,
+        made_on: '2026-02-21T10:00:00+01:00',
+        duration: 120,
+        note: null,
+        creator: { type: 'user', id: 'user-uuid-1' },
+        created_at: '2026-02-21T10:02:00+01:00',
+        updated_at: '2026-02-21T10:02:00+01:00',
+      },
+    ],
+    meta: { page: { size: 20, number: 1 }, matches: 2 },
+  },
+  info: {
+    data: {
+      id: 'call-uuid-1',
+      subject: { type: 'contact', id: 'contact-uuid-1' },
+      description: 'Follow-up call about project',
+      outcome: { type: 'callOutcome', id: 'outcome-uuid-1' },
+      made_on: '2026-02-20T14:00:00+01:00',
+      duration: 300,
+      note: 'Client is interested in the proposal',
+      creator: { type: 'user', id: 'user-uuid-1' },
+      created_at: '2026-02-20T14:05:00+01:00',
+      updated_at: '2026-02-20T14:05:00+01:00',
+    },
+  },
+  create: {
+    type: 'call',
+    id: 'new-call-uuid',
+  },
+};
+
+// ============================================================================
+// TAGS MOCKS
+// ============================================================================
+
+export const mockTags = {
+  list: {
+    data: [
+      { id: 'tag-uuid-1', tag: 'VIP' },
+      { id: 'tag-uuid-2', tag: 'Partner' },
+      { id: 'tag-uuid-3', tag: 'Lead' },
+    ],
+    meta: { page: { size: 20, number: 1 }, matches: 3 },
+  },
+};
+
+// ============================================================================
+// CUSTOM FIELDS MOCKS
+// ============================================================================
+
+export const mockCustomFields = {
+  list: {
+    data: [
+      {
+        id: 'cf-uuid-1',
+        context: 'contact',
+        label: 'Preferred Language',
+        type: 'single_select',
+        configuration: {
+          options: [
+            { id: 'opt-1', value: 'Dutch' },
+            { id: 'opt-2', value: 'French' },
+            { id: 'opt-3', value: 'English' },
+          ],
+        },
+        required: false,
+      },
+      {
+        id: 'cf-uuid-2',
+        context: 'deal',
+        label: 'Expected Close Date',
+        type: 'date',
+        configuration: {},
+        required: true,
+      },
+    ],
+    meta: { page: { size: 20, number: 1 }, matches: 2 },
+  },
+  info: {
+    data: {
+      id: 'cf-uuid-1',
+      context: 'contact',
+      label: 'Preferred Language',
+      type: 'single_select',
+      configuration: {
+        options: [
+          { id: 'opt-1', value: 'Dutch' },
+          { id: 'opt-2', value: 'French' },
+          { id: 'opt-3', value: 'English' },
+        ],
+      },
+      required: false,
+    },
+  },
+};
+
+// ============================================================================
+// TASKS MOCKS (standalone)
+// ============================================================================
+
+export const mockTasks = {
+  list: {
+    data: [
+      {
+        id: 'task-uuid-1',
+        title: 'Send proposal to client',
+        description: 'Draft and send the Q1 proposal',
+        due_on: '2026-03-10',
+        assignee: { type: 'user', id: 'user-uuid-1' },
+        customer: { type: 'company', id: 'company-uuid-1' },
+        status: 'to_do',
+        completed_at: null,
+        creator: { type: 'user', id: 'user-uuid-1' },
+        created_at: '2026-02-25T09:00:00+01:00',
+        updated_at: '2026-02-25T09:00:00+01:00',
+      },
+      {
+        id: 'task-uuid-2',
+        title: 'Review contract',
+        description: null,
+        due_on: '2026-03-05',
+        assignee: { type: 'user', id: 'user-uuid-2' },
+        customer: null,
+        status: 'done',
+        completed_at: '2026-03-04T16:00:00+01:00',
+        creator: { type: 'user', id: 'user-uuid-1' },
+        created_at: '2026-02-20T11:00:00+01:00',
+        updated_at: '2026-03-04T16:00:00+01:00',
+      },
+    ],
+    meta: { page: { size: 20, number: 1 }, matches: 2 },
+  },
+  info: {
+    data: {
+      id: 'task-uuid-1',
+      title: 'Send proposal to client',
+      description: 'Draft and send the Q1 proposal',
+      due_on: '2026-03-10',
+      assignee: { type: 'user', id: 'user-uuid-1' },
+      customer: { type: 'company', id: 'company-uuid-1' },
+      status: 'to_do',
+      completed_at: null,
+      creator: { type: 'user', id: 'user-uuid-1' },
+      created_at: '2026-02-25T09:00:00+01:00',
+      updated_at: '2026-02-25T09:00:00+01:00',
+    },
+  },
+  create: {
+    type: 'task',
+    id: 'new-task-uuid',
+  },
+};
