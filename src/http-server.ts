@@ -63,6 +63,7 @@ interface SessionEntry {
   client: TeamleaderClient;
   tenantId: string;
   lastActivity: number;
+  tokenExpiresAt: number | null;
 }
 
 // =============================================================================
@@ -270,6 +271,24 @@ function startSessionCleanup(): void {
 }
 
 // =============================================================================
+// Proactive token refresh
+// =============================================================================
+
+async function ensureFreshToken(session: SessionEntry): Promise<void> {
+  if (!session.tokenExpiresAt) return;
+  const bufferMs = 5 * 60 * 1000; // 5 minutes before expiry
+  if (Date.now() + bufferMs >= session.tokenExpiresAt) {
+    const tenant = await getTenant(session.tenantId);
+    if (tenant?.refresh_token) {
+      const result = await refreshTeamleaderToken(session.tenantId, tenant.refresh_token);
+      session.client.setAccessToken(result.accessToken);
+      session.tokenExpiresAt = Date.now() + 3600 * 1000;
+      log(`Proactively refreshed token for tenant ${session.tenantId}`);
+    }
+  }
+}
+
+// =============================================================================
 // Helpers
 // =============================================================================
 
@@ -455,6 +474,9 @@ async function createApp(): Promise<express.Application> {
         if (session) {
           touchSession(key);
 
+          // Proactively refresh token if close to expiry
+          await ensureFreshToken(session);
+
           // Extract method name from JSON-RPC body for logging
           const methodName = extractMethodName(req.body);
 
@@ -481,7 +503,7 @@ async function createApp(): Promise<express.Application> {
           return;
         }
         // Session not found - fall through to create a new one
-        // (the client may be re-initializing)
+        log(`Stale session ID ${existingSessionId} for tenant ${tenantId}, creating new session`);
       }
 
       // Decrypt tokens
@@ -546,6 +568,7 @@ async function createApp(): Promise<express.Application> {
           client,
           tenantId,
           lastActivity: Date.now(),
+          tokenExpiresAt: tenant.token_expires_at ? new Date(tenant.token_expires_at).getTime() : null,
         });
         log(`New session created: ${key}`);
       }
