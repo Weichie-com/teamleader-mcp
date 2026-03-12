@@ -135,8 +135,30 @@ export const InvoiceSendSchema = z.object({
   attachments: z.array(z.string().uuid()).optional(),
 }).strict();
 
+export const InvoiceUpdateSchema = z.object({
+  id: z.string().uuid(),
+  invoicee: InvoiceeSchema.optional(),
+  payment_term: PaymentTermSchema.optional(),
+  purchase_order_number: z.string().optional().nullable(),
+  grouped_lines: z.array(GroupedLinesSchema).optional(),
+  invoice_date: z.string().optional(),
+  discounts: z.array(z.object({
+    description: z.string(),
+    type: z.enum(['percentage', 'amount']),
+    value: z.number(),
+  })).optional(),
+  note: z.string().optional().nullable(),
+  custom_fields: z.array(z.object({
+    id: z.string().uuid(),
+    value: z.unknown(),
+  })).optional(),
+  document_template_id: z.string().uuid().optional(),
+  delivery_date: z.string().optional().nullable(),
+}).strict();
+
 export type InvoicesListFilter = z.infer<typeof InvoicesListFilterSchema>;
 export type InvoiceDraftInput = z.infer<typeof InvoiceDraftSchema>;
+export type InvoiceUpdateInput = z.infer<typeof InvoiceUpdateSchema>;
 export type InvoiceSendInput = z.infer<typeof InvoiceSendSchema>;
 
 // ============================================================================
@@ -426,4 +448,41 @@ export async function downloadInvoice(
   z.string().uuid().parse(id);
   
   return client.request<{ location: string }>('invoices.download', { id, format });
+}
+
+/**
+ * Update a draft invoice
+ */
+export async function updateInvoice(
+  client: TeamleaderClient,
+  input: InvoiceUpdateInput
+): Promise<void> {
+  const validated = InvoiceUpdateSchema.parse(input);
+
+  const body: Record<string, unknown> = { id: validated.id };
+
+  if (validated.invoicee !== undefined) body.invoicee = validated.invoicee;
+  if (validated.payment_term !== undefined) body.payment_term = validated.payment_term;
+  if (validated.purchase_order_number !== undefined) body.purchase_order_number = validated.purchase_order_number;
+  if (validated.grouped_lines !== undefined) body.grouped_lines = validated.grouped_lines;
+  if (validated.invoice_date !== undefined) body.invoice_date = validated.invoice_date;
+  if (validated.discounts !== undefined) body.discounts = validated.discounts;
+  if (validated.note !== undefined) body.note = validated.note;
+  if (validated.custom_fields !== undefined) body.custom_fields = validated.custom_fields;
+  if (validated.document_template_id !== undefined) body.document_template_id = validated.document_template_id;
+  if (validated.delivery_date !== undefined) body.delivery_date = validated.delivery_date;
+
+  await client.request('invoices.update', body);
+}
+
+/**
+ * Copy an existing invoice as a new draft
+ */
+export async function copyInvoice(
+  client: TeamleaderClient,
+  id: string
+): Promise<CreateResponse> {
+  z.string().uuid().parse(id);
+
+  return client.create('invoices.copy', { id });
 }

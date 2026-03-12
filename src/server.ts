@@ -570,7 +570,66 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  
+  {
+    name: 'teamleader_invoice_update',
+    description: 'Update a draft invoice in Teamleader Focus. Can modify invoicee, line items, payment term, dates, notes, and more. Only works on draft invoices.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Invoice UUID (required)' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
+        customer_id: { type: 'string', description: 'Customer UUID' },
+        for_attention_of_name: { type: 'string', description: 'For attention of (name)' },
+        for_attention_of_contact_id: { type: 'string', description: 'For attention of (contact UUID)' },
+        payment_term_type: { type: 'string', enum: ['cash', 'end_of_month', 'after_invoice_date'], description: 'Payment term type' },
+        payment_term_days: { type: 'number', description: 'Payment term days' },
+        purchase_order_number: { type: 'string', nullable: true, description: 'Purchase order number' },
+        grouped_lines: {
+          type: 'array',
+          description: 'Line item groups (replaces all existing lines)',
+          items: {
+            type: 'object',
+            properties: {
+              section: { type: 'object', properties: { title: { type: 'string' } } },
+              line_items: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    quantity: { type: 'number' },
+                    description: { type: 'string' },
+                    extended_description: { type: 'string' },
+                    unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] },
+                    tax_rate_id: { type: 'string', description: 'Tax rate UUID' },
+                    product_id: { type: 'string', description: 'Product UUID' },
+                    discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } },
+                  },
+                  required: ['quantity', 'description', 'unit_price', 'tax_rate_id'],
+                },
+              },
+            },
+            required: ['line_items'],
+          },
+        },
+        invoice_date: { type: 'string', description: 'Invoice date (YYYY-MM-DD)' },
+        note: { type: 'string', nullable: true, description: 'Note' },
+        delivery_date: { type: 'string', nullable: true, description: 'Delivery date (YYYY-MM-DD)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_invoice_copy',
+    description: 'Copy an existing invoice as a new draft in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Invoice UUID to copy' },
+      },
+      required: ['id'],
+    },
+  },
+
   // ============================================================================
   // QUOTATIONS TOOLS
   // ============================================================================
@@ -1956,7 +2015,39 @@ export function createServer(
           const result = await invoices.downloadInvoice(client, id, format);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
-        
+        case 'teamleader_invoice_update': {
+          const { customer_type, customer_id, for_attention_of_name, for_attention_of_contact_id, payment_term_type, payment_term_days, ...rest } = args as Record<string, unknown>;
+          const input: Record<string, unknown> = { id: rest.id };
+
+          if (customer_type && customer_id) {
+            const invoicee: Record<string, unknown> = {
+              customer: { type: customer_type, id: customer_id },
+            };
+            if (for_attention_of_name) {
+              invoicee.for_attention_of = { name: for_attention_of_name as string };
+            } else if (for_attention_of_contact_id) {
+              invoicee.for_attention_of = { contact_id: for_attention_of_contact_id as string };
+            }
+            input.invoicee = invoicee;
+          }
+          if (payment_term_type) {
+            input.payment_term = { type: payment_term_type, days: payment_term_days };
+          }
+          if (rest.grouped_lines !== undefined) input.grouped_lines = rest.grouped_lines;
+          if (rest.purchase_order_number !== undefined) input.purchase_order_number = rest.purchase_order_number;
+          if (rest.invoice_date !== undefined) input.invoice_date = rest.invoice_date;
+          if (rest.note !== undefined) input.note = rest.note;
+          if (rest.delivery_date !== undefined) input.delivery_date = rest.delivery_date;
+
+          await invoices.updateInvoice(client, input as invoices.InvoiceUpdateInput);
+          return { content: [{ type: 'text', text: 'Invoice updated successfully' }] };
+        }
+        case 'teamleader_invoice_copy': {
+          const { id } = args as { id: string };
+          const result = await invoices.copyInvoice(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+
         // =====================================================================
         // QUOTATIONS TOOLS
         // =====================================================================
