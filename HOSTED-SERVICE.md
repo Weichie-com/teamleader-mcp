@@ -183,7 +183,7 @@ mcp-publisher publish
 
 | Tier | Prijs | Wat je krijgt |
 |------|-------|---------------|
-| **Free** | €0 | 100 calls/maand, "Powered by Weichie" watermark |
+| **Free** | €0 | 25 calls/maand, "Powered by Weichie" watermark |
 | **Pro** | €7/mo | Unlimited calls, geen branding, email support |
 | **Agency** | €29/mo | White-label, meerdere TL accounts, priority support |
 

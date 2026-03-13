@@ -35,9 +35,9 @@ const SESSION_IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
 const SSE_KEEPALIVE_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
 
 const PLAN_LIMITS: Record<string, number | null> = {
-  free: 25,
-  pro: 500,
-  business: 2000,
+  trial: 25,
+  starter: 1000,
+  professional: 5000,
   agency: null, // unlimited
 };
 
@@ -55,6 +55,7 @@ interface TenantRow extends RowDataPacket {
   is_active: number;
   plan: string;
   calls_this_month: number;
+  trial_ends_at: string | null;
 }
 
 interface SessionEntry {
@@ -142,7 +143,7 @@ function createPool(): Pool {
 
 async function getTenant(tenantId: string): Promise<TenantRow | undefined> {
   const [rows] = await pool.execute<TenantRow[]>(
-    'SELECT id, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month FROM tenants WHERE id = ?',
+    'SELECT id, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month, trial_ends_at FROM tenants WHERE id = ?',
     [tenantId]
   );
   return rows[0];
@@ -449,8 +450,30 @@ async function createApp(): Promise<express.Application> {
         return;
       }
 
+      // Trial expiry check
+      if (tenant.plan === 'trial' && tenant.trial_ends_at && new Date(tenant.trial_ends_at) < new Date()) {
+        if (isToolsCall(req.body)) {
+          const requestId = (req.body as Record<string, unknown>).id ?? null;
+          const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
+          res.status(200).json({
+            jsonrpc: '2.0',
+            id: requestId,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: `Your 14-day trial has expired. Please subscribe to a plan to continue using Teamleader MCP. The user can choose a plan at: ${upgradeUrl}`,
+                },
+              ],
+              isError: true,
+            },
+          });
+          return;
+        }
+      }
+
       // Plan limit enforcement: only check for tools/call requests
-      const planLimit = PLAN_LIMITS[tenant.plan] ?? PLAN_LIMITS.free;
+      const planLimit = tenant.plan in PLAN_LIMITS ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
       if (isToolsCall(req.body) && planLimit !== null && tenant.calls_this_month >= planLimit) {
         // Return a proper JSON-RPC response so Claude Desktop understands the error
         const requestId = (req.body as Record<string, unknown>).id ?? null;
