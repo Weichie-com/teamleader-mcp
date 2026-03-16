@@ -1578,6 +1578,46 @@ const TOOLS = [
       required: ['id'],
     },
   },
+  {
+    name: 'teamleader_custom_field_create',
+    description: 'Create a new custom field definition in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        context: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'product', 'invoice', 'subscription', 'creditNote', 'ticket'], description: 'Entity type this custom field belongs to' },
+        label: { type: 'string', description: 'Label for the custom field' },
+        type: { type: 'string', enum: ['single_line', 'multi_line', 'single_select', 'multi_select', 'date', 'money', 'number', 'boolean', 'url', 'email', 'integer'], description: 'Data type of the custom field' },
+        required: { type: 'boolean', description: 'Whether the field is required (default: false)' },
+        configuration: { type: 'object', properties: { options: { type: 'array', items: { type: 'string' }, description: 'Options for single_select or multi_select fields' } }, description: 'Configuration (e.g. options for select fields)' },
+      },
+      required: ['context', 'label', 'type'],
+    },
+  },
+  {
+    name: 'teamleader_custom_field_update',
+    description: 'Update an existing custom field definition in Teamleader Focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Custom field definition UUID (required)' },
+        label: { type: 'string', description: 'New label for the custom field' },
+        required: { type: 'boolean', description: 'Whether the field is required' },
+        configuration: { type: 'object', properties: { options: { type: 'array', items: { type: 'string' }, description: 'Options for single_select or multi_select fields' } }, description: 'Configuration (e.g. options for select fields)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_custom_field_delete',
+    description: 'Delete a custom field definition from Teamleader Focus. This is irreversible.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Custom field definition UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
 
   // ============================================================================
   // TASKS TOOLS (standalone)
@@ -2579,6 +2619,21 @@ export function createServer(
           const { id } = args as { id: string };
           const result = await customFields.getCustomFieldInfo(client, id);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_custom_field_create': {
+          const input = args as customFields.CustomFieldCreateInput;
+          const result = await customFields.createCustomField(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_custom_field_update': {
+          const input = args as customFields.CustomFieldUpdateInput;
+          await customFields.updateCustomField(client, input);
+          return { content: [{ type: 'text', text: 'Custom field definition updated successfully' }] };
+        }
+        case 'teamleader_custom_field_delete': {
+          const { id } = args as { id: string };
+          await customFields.deleteCustomField(client, id);
+          return { content: [{ type: 'text', text: 'Custom field definition deleted successfully' }] };
         }
 
         // =====================================================================

@@ -5,6 +5,87 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-03-16
+
+### Added
+- **Custom Field Definitions** - Full CRUD operations
+  - `teamleader_custom_field_create` - Create a new custom field definition (supports all types: single_line, multi_line, single_select, multi_select, date, money, number, boolean, url, email, integer)
+  - `teamleader_custom_field_update` - Update label, required status, and configuration of a custom field
+  - `teamleader_custom_field_delete` - Delete a custom field definition
+
+## [1.2.0] - 2026-02-15
+
+### Added
+- **Invoices** - Additional operations
+  - `teamleader_invoice_update` - Update an existing invoice
+  - `teamleader_invoice_copy` - Copy an existing invoice
+
+### Fixed
+- Reduced trial limit to 25 calls and fixed agency unlimited plan bug
+- Return 404 on stale session to force client re-initialization
+- Added request debug logging for MCP endpoint
+
+## [1.1.0] - 2026-02-01
+
+### Added
+- **Subscriptions** - Full lifecycle management
+  - `teamleader_subscriptions_list` - List subscriptions
+  - `teamleader_subscription_info` - Get subscription details
+  - `teamleader_subscription_create` - Create a subscription
+  - `teamleader_subscription_update` - Update a subscription
+  - `teamleader_subscription_deactivate` - Deactivate a subscription
+  - `teamleader_subscription_delete` - Delete a subscription
+
+- **Credit Notes** - Read and create
+  - `teamleader_credit_notes_list` - List credit notes
+  - `teamleader_credit_note_info` - Get credit note details
+  - `teamleader_credit_note_create` - Create a credit note
+  - `teamleader_credit_note_download` - Download credit note PDF
+
+- **Notes** - Internal notes management
+  - `teamleader_notes_list` - List notes
+  - `teamleader_note_info` - Get note details
+  - `teamleader_note_create` - Create a note
+  - `teamleader_note_update` - Update a note
+  - `teamleader_note_delete` - Delete a note
+
+- **Users** - User and team info
+  - `teamleader_users_list` - List users
+  - `teamleader_user_info` - Get user details
+  - `teamleader_user_me` - Get current user
+  - `teamleader_teams_list` - List teams
+  - `teamleader_departments_list` - List departments
+
+- **Calls** - Call logging
+  - `teamleader_calls_list` - List calls
+  - `teamleader_call_info` - Get call details
+  - `teamleader_call_create` - Log a call
+  - `teamleader_call_update` - Update a call
+  - `teamleader_call_delete` - Delete a call
+
+- **Tags** - Tag management
+  - `teamleader_tags_list` - List all tags
+
+- **Custom Fields** - Read operations
+  - `teamleader_custom_fields_list` - List custom field definitions
+  - `teamleader_custom_field_info` - Get custom field details
+
+- **Tasks** - Standalone task management
+  - `teamleader_tasks_list` - List tasks
+  - `teamleader_task_info` - Get task details
+  - `teamleader_task_create` - Create a task
+  - `teamleader_task_update` - Update a task
+  - `teamleader_task_complete` - Complete a task
+  - `teamleader_task_reopen` - Reopen a task
+  - `teamleader_task_delete` - Delete a task
+
+- **Expenses** - `teamleader_expenses_list` - List expenses
+- **Tax Rates** - `teamleader_tax_rates_list` - List tax rates
+
+### Fixed
+- Proactive token refresh before expiry + stale session logging
+- Added SSE keepalive pings to prevent session timeouts
+
 ## [1.0.0] - 2026-01-31
 
 ### Added
