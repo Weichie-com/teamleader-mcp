@@ -80,55 +80,55 @@ export async function listEvents(
   
   // Build the request body
   const body: Record<string, unknown> = {};
-  
+
   // Map our filter to Teamleader's expected format
-  if (Object.keys(validatedFilter).length > 0) {
-    const apiFilter: Record<string, unknown> = {};
-    
-    if (validatedFilter.from) {
-      apiFilter.starts_after = validatedFilter.from;
-    }
-    if (validatedFilter.to) {
-      apiFilter.starts_before = validatedFilter.to;
-    }
-    if (validatedFilter.ids) {
-      apiFilter.ids = validatedFilter.ids;
-    }
-    if (validatedFilter.user_id) {
-      apiFilter.user_id = validatedFilter.user_id;
-    }
-    if (validatedFilter.done !== undefined) {
-      apiFilter.done = validatedFilter.done;
-    }
-    
-    // Links filter (contact, company, deal)
-    if (validatedFilter.contact_id || validatedFilter.company_id || validatedFilter.deal_id) {
-      const links: Record<string, string>[] = [];
-      if (validatedFilter.contact_id) {
-        links.push({ type: 'contact', id: validatedFilter.contact_id });
-      }
-      if (validatedFilter.company_id) {
-        links.push({ type: 'company', id: validatedFilter.company_id });
-      }
-      if (validatedFilter.deal_id) {
-        links.push({ type: 'deal', id: validatedFilter.deal_id });
-      }
-      // Note: Teamleader may use different filter structure for links
-      // This might need adjustment based on actual API behavior
-    }
-    
-    if (Object.keys(apiFilter).length > 0) {
-      body.filter = apiFilter;
-    }
+  const apiFilter: Record<string, unknown> = {};
+
+  if (validatedFilter.from) {
+    apiFilter.starts_after = validatedFilter.from;
   }
-  
+  if (validatedFilter.to) {
+    apiFilter.starts_before = validatedFilter.to;
+  }
+  if (validatedFilter.ids) {
+    apiFilter.ids = validatedFilter.ids;
+  }
+  if (validatedFilter.user_id) {
+    apiFilter.user_id = validatedFilter.user_id;
+  }
+  if (validatedFilter.done !== undefined) {
+    apiFilter.done = validatedFilter.done;
+  }
+
+  // Links filter (contact, company, deal)
+  if (validatedFilter.contact_id || validatedFilter.company_id || validatedFilter.deal_id) {
+    const links: Record<string, string>[] = [];
+    if (validatedFilter.contact_id) {
+      links.push({ type: 'contact', id: validatedFilter.contact_id });
+    }
+    if (validatedFilter.company_id) {
+      links.push({ type: 'company', id: validatedFilter.company_id });
+    }
+    if (validatedFilter.deal_id) {
+      links.push({ type: 'deal', id: validatedFilter.deal_id });
+    }
+    apiFilter.link = links;
+  }
+
+  if (Object.keys(apiFilter).length > 0) {
+    body.filter = apiFilter;
+  }
+
+  // Sort by most recent first so users get upcoming/recent events
+  body.sort = [{ field: 'starts_at', order: 'desc' }];
+
   if (page) {
     body.page = {
       size: page.size || 20,
       number: page.number || 1,
     };
   }
-  
+
   return client.request<Event[]>('events.list', body);
 }
 
