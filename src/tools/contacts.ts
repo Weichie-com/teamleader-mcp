@@ -173,13 +173,14 @@ export async function createContact(
     gender?: 'male' | 'female' | 'other';
     birthdate?: string;
     tags?: string[];
+    custom_fields?: Array<{ id: string; value: unknown }>;
   }
 ): Promise<CreateResponse> {
   const body: Record<string, unknown> = {
     first_name: input.first_name,
     last_name: input.last_name,
   };
-  
+
   if (input.salutation) body.salutation = input.salutation;
   if (input.emails) body.emails = input.emails;
   if (input.telephones) body.telephones = input.telephones;
@@ -188,7 +189,8 @@ export async function createContact(
   if (input.gender) body.gender = input.gender;
   if (input.birthdate) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
-  
+  if (input.custom_fields) body.custom_fields = input.custom_fields;
+
   return client.create('contacts.add', body);
 }
 
@@ -209,12 +211,13 @@ export async function updateContact(
     gender: 'male' | 'female' | 'other';
     birthdate: string;
     tags: string[];
+    custom_fields: Array<{ id: string; value: unknown }>;
   }>
 ): Promise<void> {
   z.string().uuid().parse(id);
-  
+
   const body: Record<string, unknown> = { id };
-  
+
   if (input.first_name) body.first_name = input.first_name;
   if (input.last_name) body.last_name = input.last_name;
   if (input.salutation !== undefined) body.salutation = input.salutation;
@@ -225,7 +228,8 @@ export async function updateContact(
   if (input.gender) body.gender = input.gender;
   if (input.birthdate !== undefined) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
-  
+  if (input.custom_fields) body.custom_fields = input.custom_fields;
+
   await client.request('contacts.update', body);
 }
 
