@@ -47,6 +47,7 @@ const PLAN_LIMITS: Record<string, number | null> = {
 
 interface TenantRow extends RowDataPacket {
   id: string;
+  mcp_uuid: string;
   company_name: string;
   company_id: string;
   access_token: string;
@@ -62,7 +63,8 @@ interface SessionEntry {
   transport: StreamableHTTPServerTransport;
   server: Server;
   client: TeamleaderClient;
-  tenantId: string;
+  mcpUuid: string;
+  internalId: string;
   lastActivity: number;
   tokenExpiresAt: number | null;
 }
@@ -141,10 +143,10 @@ function createPool(): Pool {
   });
 }
 
-async function getTenant(tenantId: string): Promise<TenantRow | undefined> {
+async function getTenant(mcpUuid: string): Promise<TenantRow | undefined> {
   const [rows] = await pool.execute<TenantRow[]>(
-    'SELECT id, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month, trial_ends_at FROM tenants WHERE id = ?',
-    [tenantId]
+    'SELECT id, mcp_uuid, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month, trial_ends_at FROM tenants WHERE mcp_uuid = ?',
+    [mcpUuid]
   );
   return rows[0];
 }
@@ -279,12 +281,12 @@ async function ensureFreshToken(session: SessionEntry): Promise<void> {
   if (!session.tokenExpiresAt) return;
   const bufferMs = 5 * 60 * 1000; // 5 minutes before expiry
   if (Date.now() + bufferMs >= session.tokenExpiresAt) {
-    const tenant = await getTenant(session.tenantId);
+    const tenant = await getTenant(session.mcpUuid);
     if (tenant?.refresh_token) {
-      const result = await refreshTeamleaderToken(session.tenantId, tenant.refresh_token);
+      const result = await refreshTeamleaderToken(session.internalId, tenant.refresh_token);
       session.client.setAccessToken(result.accessToken);
       session.tokenExpiresAt = Date.now() + 3600 * 1000;
-      log(`Proactively refreshed token for tenant ${session.tenantId}`);
+      log(`Proactively refreshed token for tenant ${session.internalId}`);
     }
   }
 }
@@ -438,9 +440,10 @@ async function createApp(): Promise<express.Application> {
     const method = extractMethodName(req.body);
     log(`POST /mcp/${tenantId} — method: ${method ?? 'unknown'}`);
 
+    let tenant: TenantRow | undefined;
     try {
       // Look up tenant
-      const tenant = await getTenant(tenantId);
+      tenant = await getTenant(tenantId);
       if (!tenant) {
         res.status(404).json({ error: 'Tenant not found' });
         return;
@@ -521,9 +524,9 @@ async function createApp(): Promise<express.Application> {
             const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
             const success = httpOk && bodyOk;
             try {
-              await logApiCall(tenantId, methodName, elapsed, success);
+              await logApiCall(tenant.id, methodName, elapsed, success);
               if (isToolsCall(req.body)) {
-                await incrementCallCount(tenantId);
+                await incrementCallCount(tenant.id);
               }
             } catch (logErr) {
               log(`Failed to log API call: ${logErr}`);
@@ -561,7 +564,7 @@ async function createApp(): Promise<express.Application> {
         if (!currentTenant || !currentTenant.refresh_token) {
           throw new Error('No refresh token available');
         }
-        const result = await refreshTeamleaderToken(tenantId, currentTenant.refresh_token);
+        const result = await refreshTeamleaderToken(currentTenant.id, currentTenant.refresh_token);
         return result.accessToken;
       };
 
@@ -601,7 +604,8 @@ async function createApp(): Promise<express.Application> {
           transport,
           server,
           client,
-          tenantId,
+          mcpUuid: tenantId,
+          internalId: tenant.id,
           lastActivity: Date.now(),
           tokenExpiresAt: tenant.token_expires_at ? new Date(tenant.token_expires_at).getTime() : null,
         });
@@ -616,9 +620,9 @@ async function createApp(): Promise<express.Application> {
         const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
         const success = httpOk && bodyOk;
         try {
-          await logApiCall(tenantId, methodName, elapsed, success);
+          await logApiCall(tenant.id, methodName, elapsed, success);
           if (isToolsCall(req.body)) {
-            await incrementCallCount(tenantId);
+            await incrementCallCount(tenant.id);
           }
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
@@ -626,10 +630,10 @@ async function createApp(): Promise<express.Application> {
       }
     } catch (err) {
       const methodName = extractMethodName(req.body);
-      if (methodName) {
+      if (methodName && tenant) {
         const elapsed = Date.now() - startTime;
         try {
-          await logApiCall(tenantId, methodName, elapsed, false);
+          await logApiCall(tenant.id, methodName, elapsed, false);
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
         }
