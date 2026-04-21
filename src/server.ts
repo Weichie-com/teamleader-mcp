@@ -359,7 +359,7 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_deals_list',
-    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, or phase. Supports sorting and pagination.',
+    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, or phase. Supports sorting and pagination. Use updated_since with sort_by=updated_at for incremental sync.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -369,7 +369,8 @@ const TOOLS = [
         customer_id: { type: 'string', description: 'Customer UUID' },
         phase_id: { type: 'string', description: 'Filter by deal phase UUID' },
         responsible_user_id: { type: 'string', description: 'Filter by responsible user UUID' },
-        sort_by: { type: 'string', enum: ['created_at', 'weighted_value'], description: 'Sort field' },
+        updated_since: { type: 'string', description: 'ISO8601 timestamp. Returns deals updated at or after this moment. Combine with sort_by=updated_at for incremental sync.' },
+        sort_by: { type: 'string', enum: ['created_at', 'updated_at', 'weighted_value'], description: 'Sort field' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
@@ -2007,7 +2008,7 @@ export function createServer(
             filter.customer = { type: customer_type as 'contact' | 'company', id: customer_id as string };
           }
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
-          const sort = sort_by ? [{ field: sort_by as 'created_at' | 'weighted_value', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const sort = sort_by ? [{ field: sort_by as 'created_at' | 'updated_at' | 'weighted_value', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
           const result = await deals.listDeals(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }

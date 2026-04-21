@@ -196,7 +196,7 @@ export async function listDeals(
   client: TeamleaderClient,
   filter: DealsListFilter = {},
   page?: { size?: number; number?: number },
-  sort?: Array<{ field: 'created_at' | 'weighted_value'; order?: 'asc' | 'desc' }>,
+  sort?: Array<{ field: 'created_at' | 'updated_at' | 'weighted_value'; order?: 'asc' | 'desc' }>,
   includes?: string[]
 ): Promise<ApiResponse<Deal[]>> {
   const validatedFilter = DealsListFilterSchema.parse(filter);
