@@ -1,12 +1,16 @@
 /**
  * Calls Tools for Teamleader Focus
  *
- * API Endpoints:
- * - POST calls.list - List calls for a subject
- * - POST calls.info - Get call details
- * - POST calls.create - Create/log a call
- * - POST calls.update - Update a call
- * - POST calls.delete - Delete a call
+ * API Endpoints (per Teamleader Focus apiary, Nov 2023 + Feb 2024):
+ * - POST calls.list      - List calls (filter: relates_to company / dates / outcome)
+ * - POST calls.info      - Get call details
+ * - POST calls.add       - Schedule/add a new call
+ * - POST calls.update    - Update an existing call
+ * - POST calls.complete  - Mark a call complete (with optional outcome)
+ *
+ * Note: Teamleader does NOT expose calls.delete or filtering by deal subject.
+ * Deals are linked via the top-level `deal_id` field on add/update, and
+ * appear as a `deal` object in list/info responses.
  */
 
 import { z } from 'zod';
@@ -16,38 +20,69 @@ import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/te
 // ZOD SCHEMAS
 // ============================================================================
 
-const SubjectSchema = z.object({
-  type: z.enum(['contact', 'company', 'deal']).describe('The type of subject the call is linked to'),
-  id: z.string().uuid().describe('The UUID of the subject'),
+const ParticipantCustomerSchema = z.object({
+  type: z.enum(['contact', 'company']).describe('The customer type linked to the call'),
+  id: z.string().uuid().describe('The customer UUID'),
+});
+
+const AssigneeSchema = z.object({
+  type: z.literal('user').describe('Always "user"'),
+  id: z.string().uuid().describe('The assignee user UUID'),
+});
+
+const RelatesToSchema = z.object({
+  type: z.literal('company').describe('Currently only "company" is supported by the API'),
+  id: z.string().uuid().describe('The related company UUID'),
 });
 
 export const CallsListFilterSchema = z.object({
-  subject: SubjectSchema.describe('Filter calls by subject'),
+  relates_to: RelatesToSchema.optional().describe('Filter calls by related company (only "company" supported)'),
+  scheduled_after: z.string().optional().describe('ISO date — calls scheduled on or after this date'),
+  scheduled_before: z.string().optional().describe('ISO date — calls scheduled on or before this date'),
+  call_outcome_id: z.string().uuid().optional().describe('Filter completed calls by outcome UUID'),
 }).strict();
 
 export type CallsListFilter = z.infer<typeof CallsListFilterSchema>;
 
+const CustomFieldValueSchema = z.object({
+  id: z.string().uuid(),
+  value: z.unknown(),
+});
+
 export const CallCreateSchema = z.object({
-  subject: SubjectSchema.describe('The subject to link the call to'),
-  description: z.string().describe('Description of the call'),
-  outcome_id: z.string().uuid().optional().describe('Optional UUID reference to a call outcome'),
-  made_on: z.string().describe('Datetime string of when the call was made'),
-  duration: z.number().describe('Duration of the call in seconds'),
-  note: z.string().optional().describe('Optional note for the call'),
+  description: z.string().optional().describe('Description of the call'),
+  participant: z.object({
+    customer: ParticipantCustomerSchema,
+  }).describe('The customer (contact or company) the call is with'),
+  due_at: z.string().describe('ISO datetime when the call is scheduled (e.g. 2026-05-04T10:00:00+02:00)'),
+  assignee: AssigneeSchema.describe('The user the call is assigned to (required)'),
+  deal_id: z.string().uuid().optional().describe('Optional UUID of a deal to link the call to'),
+  custom_fields: z.array(CustomFieldValueSchema).optional(),
 }).strict();
 
 export type CallCreateInput = z.infer<typeof CallCreateSchema>;
 
 export const CallUpdateSchema = z.object({
   id: z.string().uuid().describe('The UUID of the call to update'),
-  description: z.string().optional().describe('Updated description of the call'),
-  outcome_id: z.string().uuid().optional().describe('Updated UUID reference to a call outcome'),
-  made_on: z.string().optional().describe('Updated datetime string of when the call was made'),
-  duration: z.number().optional().describe('Updated duration of the call in seconds'),
-  note: z.string().optional().describe('Updated note for the call'),
+  description: z.string().optional(),
+  participant: z.object({
+    customer: ParticipantCustomerSchema,
+  }).optional(),
+  due_at: z.string().optional(),
+  assignee: AssigneeSchema.optional(),
+  deal_id: z.string().uuid().nullable().optional().describe('Set to null to unlink the deal'),
+  custom_fields: z.array(CustomFieldValueSchema).optional(),
 }).strict();
 
 export type CallUpdateInput = z.infer<typeof CallUpdateSchema>;
+
+export const CallCompleteSchema = z.object({
+  id: z.string().uuid(),
+  call_outcome_id: z.string().uuid().optional().describe('Outcome UUID — fetch from callOutcomes.list'),
+  outcome_summary: z.string().optional().describe('Free-text summary of the call outcome'),
+}).strict();
+
+export type CallCompleteInput = z.infer<typeof CallCompleteSchema>;
 
 // ============================================================================
 // RESPONSE TYPES
@@ -55,24 +90,20 @@ export type CallUpdateInput = z.infer<typeof CallUpdateSchema>;
 
 export interface Call {
   id: string;
-  subject: {
-    type: string;
-    id: string;
-  };
-  description: string;
-  outcome: {
-    type: string;
-    id: string;
+  added_at: string | null;
+  completed_at?: string | null;
+  participant: {
+    customer: { type: 'company' | 'contact'; id: string } | null;
+    contact?: { type: 'contact'; id: string } | null;
   } | null;
-  made_on: string;
-  duration: number;
-  note: string | null;
-  creator: {
-    type: string;
-    id: string;
-  };
-  created_at: string;
-  updated_at: string;
+  description: string | null;
+  outcome: { type: 'callOutcome'; id: string } | null;
+  outcome_summary?: string | null;
+  assignee: { type: 'user'; id: string } | null;
+  scheduled_at: string;
+  status: 'open' | 'completed';
+  deal: { type: 'deal'; id: string } | null;
+  custom_fields?: Array<{ id: string; value: unknown }>;
 }
 
 // ============================================================================
@@ -80,25 +111,18 @@ export interface Call {
 // ============================================================================
 
 /**
- * List calls for a subject with optional pagination
+ * List calls — filter by related company, date range, or outcome.
  */
 export async function listCalls(
   client: TeamleaderClient,
-  filter: CallsListFilter,
-  page?: { size?: number; number?: number }
+  filter: CallsListFilter = {},
+  page?: { size?: number; number?: number },
 ): Promise<ApiResponse<Call[]>> {
   const validatedFilter = CallsListFilterSchema.parse(filter);
 
-  const body: Record<string, unknown> = {
-    filter: validatedFilter,
-  };
-
-  if (page) {
-    body.page = {
-      size: page.size || 20,
-      number: page.number || 1,
-    };
-  }
+  const body: Record<string, unknown> = {};
+  if (Object.keys(validatedFilter).length > 0) body.filter = validatedFilter;
+  if (page) body.page = { size: page.size || 20, number: page.number || 1 };
 
   return client.request<Call[]>('calls.list', body);
 }
@@ -108,33 +132,21 @@ export async function listCalls(
  */
 export async function getCallInfo(
   client: TeamleaderClient,
-  id: string
+  id: string,
 ): Promise<ApiResponse<Call>> {
   z.string().uuid().parse(id);
-
   return client.request<Call>('calls.info', { id });
 }
 
 /**
- * Create/log a new call
+ * Add (schedule) a new call.
  */
 export async function createCall(
   client: TeamleaderClient,
-  input: CallCreateInput
+  input: CallCreateInput,
 ): Promise<CreateResponse> {
   const validated = CallCreateSchema.parse(input);
-
-  const body: Record<string, unknown> = {
-    subject: validated.subject,
-    description: validated.description,
-    made_on: validated.made_on,
-    duration: validated.duration,
-  };
-
-  if (validated.outcome_id) body.outcome_id = validated.outcome_id;
-  if (validated.note) body.note = validated.note;
-
-  return client.create('calls.create', body);
+  return client.create('calls.add', validated);
 }
 
 /**
@@ -142,31 +154,20 @@ export async function createCall(
  */
 export async function updateCall(
   client: TeamleaderClient,
-  input: CallUpdateInput
+  input: CallUpdateInput,
 ): Promise<void> {
   const validated = CallUpdateSchema.parse(input);
-
-  const body: Record<string, unknown> = {
-    id: validated.id,
-  };
-
-  if (validated.description !== undefined) body.description = validated.description;
-  if (validated.outcome_id !== undefined) body.outcome_id = validated.outcome_id;
-  if (validated.made_on !== undefined) body.made_on = validated.made_on;
-  if (validated.duration !== undefined) body.duration = validated.duration;
-  if (validated.note !== undefined) body.note = validated.note;
-
-  await client.request('calls.update', body);
+  await client.request('calls.update', validated);
 }
 
 /**
- * Delete a call
+ * Mark a call as complete (with optional outcome).
+ * Note: Teamleader does NOT support hard-deleting calls via API.
  */
-export async function deleteCall(
+export async function completeCall(
   client: TeamleaderClient,
-  id: string
+  input: CallCompleteInput,
 ): Promise<void> {
-  z.string().uuid().parse(id);
-
-  await client.request('calls.delete', { id });
+  const validated = CallCompleteSchema.parse(input);
+  await client.request('calls.complete', validated);
 }

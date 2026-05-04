@@ -2322,53 +2322,67 @@ export const mockCreditNotes = {
 // CALLS MOCKS
 // ============================================================================
 
+// Note: response shape matches the real Teamleader Focus calls API
+// (apiary, Nov 2023 + Feb 2024): participant.customer / scheduled_at /
+// status / deal — NOT the old subject/duration/note shape.
 export const mockCalls = {
   list: {
     data: [
       {
-        id: 'call-uuid-1',
-        subject: { type: 'contact', id: 'contact-uuid-1' },
+        id: '11111111-1111-1111-1111-111111111111',
+        added_at: '2026-02-20T14:05:00+00:00',
+        participant: {
+          customer: { type: 'company', id: '22222222-2222-2222-2222-222222222222' },
+          contact: { type: 'contact', id: '33333333-3333-3333-3333-333333333333' },
+        },
         description: 'Follow-up call about project',
-        outcome: { type: 'callOutcome', id: 'outcome-uuid-1' },
-        made_on: '2026-02-20T14:00:00+01:00',
-        duration: 300,
-        note: 'Client is interested in the proposal',
-        creator: { type: 'user', id: 'user-uuid-1' },
-        created_at: '2026-02-20T14:05:00+01:00',
-        updated_at: '2026-02-20T14:05:00+01:00',
+        outcome: { type: 'callOutcome', id: '44444444-4444-4444-4444-444444444444' },
+        outcome_summary: 'Client is interested in the proposal',
+        assignee: { type: 'user', id: '55555555-5555-5555-5555-555555555555' },
+        scheduled_at: '2026-02-20T14:00:00+00:00',
+        status: 'completed',
+        deal: { type: 'deal', id: '66666666-6666-6666-6666-666666666666' },
       },
       {
-        id: 'call-uuid-2',
-        subject: { type: 'company', id: 'company-uuid-1' },
+        id: '77777777-7777-7777-7777-777777777777',
+        added_at: '2026-02-21T10:00:00+00:00',
+        participant: {
+          customer: { type: 'company', id: '22222222-2222-2222-2222-222222222222' },
+          contact: null,
+        },
         description: 'Cold call',
         outcome: null,
-        made_on: '2026-02-21T10:00:00+01:00',
-        duration: 120,
-        note: null,
-        creator: { type: 'user', id: 'user-uuid-1' },
-        created_at: '2026-02-21T10:02:00+01:00',
-        updated_at: '2026-02-21T10:02:00+01:00',
+        outcome_summary: null,
+        assignee: { type: 'user', id: '55555555-5555-5555-5555-555555555555' },
+        scheduled_at: '2026-02-21T10:00:00+00:00',
+        status: 'open',
+        deal: null,
       },
     ],
     meta: { page: { size: 20, number: 1 }, matches: 2 },
   },
   info: {
     data: {
-      id: 'call-uuid-1',
-      subject: { type: 'contact', id: 'contact-uuid-1' },
+      id: '11111111-1111-1111-1111-111111111111',
+      added_at: '2026-02-20T14:05:00+00:00',
+      completed_at: '2026-02-20T14:30:00+00:00',
+      participant: {
+        customer: { type: 'company', id: '22222222-2222-2222-2222-222222222222' },
+        contact: { type: 'contact', id: '33333333-3333-3333-3333-333333333333' },
+      },
       description: 'Follow-up call about project',
-      outcome: { type: 'callOutcome', id: 'outcome-uuid-1' },
-      made_on: '2026-02-20T14:00:00+01:00',
-      duration: 300,
-      note: 'Client is interested in the proposal',
-      creator: { type: 'user', id: 'user-uuid-1' },
-      created_at: '2026-02-20T14:05:00+01:00',
-      updated_at: '2026-02-20T14:05:00+01:00',
+      outcome: { type: 'callOutcome', id: '44444444-4444-4444-4444-444444444444' },
+      outcome_summary: 'Client is interested in the proposal',
+      assignee: { type: 'user', id: '55555555-5555-5555-5555-555555555555' },
+      scheduled_at: '2026-02-20T14:00:00+00:00',
+      status: 'completed',
+      deal: { type: 'deal', id: '66666666-6666-6666-6666-666666666666' },
+      custom_fields: [],
     },
   },
   create: {
     type: 'call',
-    id: 'new-call-uuid',
+    id: '88888888-8888-8888-8888-888888888888',
   },
 };
 

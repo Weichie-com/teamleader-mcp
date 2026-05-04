@@ -1090,7 +1090,8 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_email_track',
-    description: 'Track/log an email in Teamleader Focus. Links the email to a contact, company, or deal.',
+    description:
+      'Log (track) an email that was already sent through another channel (Outlook, Gmail, etc.) into Teamleader Focus, linked to a contact/company/deal/project. IMPORTANT: this does NOT send the email — Teamleader Focus does not expose an outbound email-sending API. Use this tool only to record a message that has already been delivered elsewhere.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1565,16 +1566,18 @@ const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_calls_list',
-    description: 'List logged calls from Teamleader Focus. Filter by subject (contact, company, or deal).',
+    description:
+      'List scheduled and completed calls. Filter by related company (Teamleader only supports company as a "relates_to" filter, NOT contact or deal), by date range, or by call outcome. Each call in the response includes the linked deal as a separate `deal` field. To find calls linked to a specific deal, list calls for the deal\'s company and then filter the results client-side by `deal.id`.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Subject type (required)' },
-        subject_id: { type: 'string', description: 'Subject UUID (required)' },
-        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        company_id: { type: 'string', description: 'UUID of a related company. Only "company" is supported as a relates_to filter by the API.' },
+        scheduled_after: { type: 'string', description: 'ISO date — only calls scheduled on or after this date' },
+        scheduled_before: { type: 'string', description: 'ISO date — only calls scheduled on or before this date' },
+        call_outcome_id: { type: 'string', description: 'Filter completed calls by outcome UUID' },
+        page_size: { type: 'number', description: 'Results per page (default: 20, max: 100)' },
         page_number: { type: 'number', description: 'Page number (default: 1)' },
       },
-      required: ['subject_type', 'subject_id'],
     },
   },
   {
@@ -1590,44 +1593,48 @@ const TOOLS = [
   },
   {
     name: 'teamleader_call_create',
-    description: 'Log a call on a contact, company, or deal.',
+    description:
+      'Schedule (add) a new call in Teamleader. The call is linked to a participant customer (contact OR company — NOT a deal directly), and optionally linked to a deal via the `deal_id` field. An assignee user is REQUIRED.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Subject type (required)' },
-        subject_id: { type: 'string', description: 'Subject UUID (required)' },
-        description: { type: 'string', description: 'Call description (required)' },
-        made_on: { type: 'string', description: 'When the call was made (datetime, required)' },
-        duration: { type: 'number', description: 'Call duration in seconds (required)' },
-        outcome_id: { type: 'string', description: 'Call outcome UUID (optional)' },
-        note: { type: 'string', description: 'Additional note (optional)' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Type of the participant customer (required)' },
+        customer_id: { type: 'string', description: 'UUID of the participant customer (required)' },
+        assignee_id: { type: 'string', description: 'User UUID the call is assigned to (required)' },
+        due_at: { type: 'string', description: 'ISO datetime when the call is scheduled, e.g. 2026-05-04T10:00:00+02:00 (required)' },
+        description: { type: 'string', description: 'Call description (optional)' },
+        deal_id: { type: 'string', description: 'Optional UUID of a deal to link the call to' },
       },
-      required: ['subject_type', 'subject_id', 'description', 'made_on', 'duration'],
+      required: ['customer_type', 'customer_id', 'assignee_id', 'due_at'],
     },
   },
   {
     name: 'teamleader_call_update',
-    description: 'Update a logged call.',
+    description: 'Update a scheduled call. All fields are optional except id. Pass deal_id: null to unlink the deal.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Call UUID (required)' },
-        description: { type: 'string', description: 'Call description' },
-        made_on: { type: 'string', description: 'When the call was made' },
-        duration: { type: 'number', description: 'Call duration in seconds' },
-        outcome_id: { type: 'string', description: 'Call outcome UUID' },
-        note: { type: 'string', description: 'Additional note' },
+        description: { type: 'string' },
+        customer_type: { type: 'string', enum: ['contact', 'company'] },
+        customer_id: { type: 'string' },
+        assignee_id: { type: 'string', description: 'User UUID' },
+        due_at: { type: 'string', description: 'ISO datetime' },
+        deal_id: { type: ['string', 'null'], description: 'UUID, or null to unlink' },
       },
       required: ['id'],
     },
   },
   {
-    name: 'teamleader_call_delete',
-    description: 'Delete a logged call.',
+    name: 'teamleader_call_complete',
+    description:
+      'Mark a call as complete, optionally with an outcome. Teamleader does NOT support hard-deleting calls via API — completion is the closest equivalent.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Call UUID (required)' },
+        call_outcome_id: { type: 'string', description: 'Outcome UUID (fetch via callOutcomes if needed)' },
+        outcome_summary: { type: 'string', description: 'Free-text summary of the outcome' },
       },
       required: ['id'],
     },
@@ -2643,14 +2650,27 @@ export function createServer(
         // CALLS TOOLS
         // =====================================================================
         case 'teamleader_calls_list': {
-          const { subject_type, subject_id, page_size, page_number } = args as {
-            subject_type: string;
-            subject_id: string;
+          const {
+            company_id,
+            scheduled_after,
+            scheduled_before,
+            call_outcome_id,
+            page_size,
+            page_number,
+          } = args as {
+            company_id?: string;
+            scheduled_after?: string;
+            scheduled_before?: string;
+            call_outcome_id?: string;
             page_size?: number;
             page_number?: number;
           };
-          const filter = { subject: { type: subject_type as 'contact' | 'company' | 'deal', id: subject_id } };
-          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const filter: calls.CallsListFilter = {};
+          if (company_id) filter.relates_to = { type: 'company', id: company_id };
+          if (scheduled_after) filter.scheduled_after = scheduled_after;
+          if (scheduled_before) filter.scheduled_before = scheduled_before;
+          if (call_outcome_id) filter.call_outcome_id = call_outcome_id;
+          const page = page_size || page_number ? { size: page_size || 20, number: page_number || 1 } : undefined;
           const result = await calls.listCalls(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
@@ -2660,35 +2680,54 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_call_create': {
-          const { subject_type, subject_id, description, made_on, duration, outcome_id, note } = args as {
-            subject_type: string;
-            subject_id: string;
-            description: string;
-            made_on: string;
-            duration: number;
-            outcome_id?: string;
-            note?: string;
+          const { customer_type, customer_id, assignee_id, due_at, description, deal_id } = args as {
+            customer_type: 'contact' | 'company';
+            customer_id: string;
+            assignee_id: string;
+            due_at: string;
+            description?: string;
+            deal_id?: string;
           };
-          const input = {
-            subject: { type: subject_type as 'contact' | 'company' | 'deal', id: subject_id },
-            description,
-            made_on,
-            duration,
-            outcome_id,
-            note,
+          const input: calls.CallCreateInput = {
+            participant: { customer: { type: customer_type, id: customer_id } },
+            assignee: { type: 'user', id: assignee_id },
+            due_at,
+            ...(description !== undefined ? { description } : {}),
+            ...(deal_id ? { deal_id } : {}),
           };
           const result = await calls.createCall(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_call_update': {
-          const input = args as calls.CallUpdateInput;
+          const { id, customer_type, customer_id, assignee_id, due_at, description, deal_id } = args as {
+            id: string;
+            customer_type?: 'contact' | 'company';
+            customer_id?: string;
+            assignee_id?: string;
+            due_at?: string;
+            description?: string;
+            deal_id?: string | null;
+          };
+          const input: calls.CallUpdateInput = { id };
+          if (description !== undefined) input.description = description;
+          if (customer_type && customer_id) input.participant = { customer: { type: customer_type, id: customer_id } };
+          if (assignee_id) input.assignee = { type: 'user', id: assignee_id };
+          if (due_at) input.due_at = due_at;
+          if (deal_id !== undefined) input.deal_id = deal_id;
           await calls.updateCall(client, input);
           return { content: [{ type: 'text', text: 'Call updated successfully' }] };
         }
-        case 'teamleader_call_delete': {
-          const { id } = args as { id: string };
-          await calls.deleteCall(client, id);
-          return { content: [{ type: 'text', text: 'Call deleted successfully' }] };
+        case 'teamleader_call_complete': {
+          const { id, call_outcome_id, outcome_summary } = args as {
+            id: string;
+            call_outcome_id?: string;
+            outcome_summary?: string;
+          };
+          const input: calls.CallCompleteInput = { id };
+          if (call_outcome_id) input.call_outcome_id = call_outcome_id;
+          if (outcome_summary) input.outcome_summary = outcome_summary;
+          await calls.completeCall(client, input);
+          return { content: [{ type: 'text', text: 'Call marked as complete' }] };
         }
 
         // =====================================================================
