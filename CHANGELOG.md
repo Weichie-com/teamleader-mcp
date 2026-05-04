@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-05-04
+
+### Fixed
+
+- Aligned `calls` tools with the actual Teamleader Focus API: filter is
+  now `relates_to.company` + date range, create calls `calls.add` with
+  the real `participant.customer` / `assignee` / `due_at` / `deal_id`
+  shape. Resolves timeouts on listing and 404s on create.
+- `teamleader_timer_resume` now points at `timeTracking.resume` (was
+  pointing at a non-existent `timers.resume`).
+- Clarified `teamleader_email_track` description: it logs an
+  already-sent email; Teamleader Focus has no outbound mail-send API.
+
+### Removed
+
+Tools that mapped to endpoints Teamleader Focus doesn't expose, so they
+returned 404 or hung:
+
+- `teamleader_note_info`, `teamleader_note_delete`
+- `teamleader_credit_note_create`
+- `teamleader_subscription_delete` (use `teamleader_subscription_deactivate`)
+- `teamleader_timer_discard`
+- `teamleader_custom_field_update`, `teamleader_custom_field_delete`
+- `teamleader_call_delete` (replaced by `teamleader_call_complete`)
+
+### Changed
+
+- `teamleader_event_delete` renamed to `teamleader_event_cancel` and
+  now calls `events.cancel` (Focus has no hard-delete for events).
+
 ## [1.3.0] - 2026-03-16
 
 ### Added
