@@ -1,12 +1,11 @@
 /**
  * Custom Field Definitions Tools for Teamleader Focus
  *
- * API Endpoints:
- * - POST customFieldDefinitions.list - List custom field definitions
- * - POST customFieldDefinitions.info - Get custom field definition by id
+ * API Endpoints (per developer.focus.teamleader.eu — only list/info/create
+ * are exposed; update and delete are NOT available):
+ * - POST customFieldDefinitions.list   - List custom field definitions
+ * - POST customFieldDefinitions.info   - Get custom field definition by id
  * - POST customFieldDefinitions.create - Create a custom field definition
- * - POST customFieldDefinitions.update - Update a custom field definition
- * - POST customFieldDefinitions.delete - Delete a custom field definition
  */
 
 import { z } from 'zod';
