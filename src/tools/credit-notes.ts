@@ -9,7 +9,7 @@
  */
 
 import { z } from 'zod';
-import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import type { TeamleaderClient, ApiResponse } from '../client/teamleader.js';
 
 // ============================================================================
 // ZOD SCHEMAS
@@ -18,46 +18,6 @@ import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/te
 const CustomerSchema = z.object({
   type: z.enum(['contact', 'company']),
   id: z.string().uuid(),
-});
-
-const UnitPriceSchema = z.object({
-  amount: z.number(),
-  tax: z.enum(['excluding', 'including']).default('excluding'),
-});
-
-const LineItemSchema = z.object({
-  quantity: z.number().positive(),
-  description: z.string(),
-  extended_description: z.string().optional(),
-  unit_price: UnitPriceSchema,
-  tax_rate_id: z.string().uuid(),
-  discount: z.object({
-    value: z.number(),
-    type: z.enum(['percentage']),
-  }).optional(),
-  product_id: z.string().uuid().optional(),
-});
-
-const GroupedLinesSchema = z.object({
-  section: z.object({
-    title: z.string(),
-  }).optional(),
-  line_items: z.array(LineItemSchema),
-});
-
-const ForAttentionOfSchema = z.union([
-  z.object({ name: z.string() }),
-  z.object({ contact_id: z.string().uuid() }),
-]);
-
-const InvoiceeSchema = z.object({
-  customer: CustomerSchema,
-  for_attention_of: ForAttentionOfSchema.optional(),
-});
-
-const PaymentTermSchema = z.object({
-  type: z.enum(['cash', 'end_of_month', 'after_invoice_date']),
-  days: z.number().optional(),
 });
 
 // Filter schemas
@@ -71,19 +31,7 @@ export const CreditNotesListFilterSchema = z.object({
   updated_since: z.string().optional(),
 }).strict();
 
-export const CreditNoteCreateSchema = z.object({
-  credit_note_date: z.string().describe('Credit note date (YYYY-MM-DD)'),
-  department_id: z.string().uuid(),
-  invoicee: InvoiceeSchema,
-  grouped_lines: z.array(GroupedLinesSchema),
-  payment_term: PaymentTermSchema,
-  note: z.string().optional(),
-  invoice_id: z.string().uuid().optional().describe('Link to original invoice'),
-  document_template_id: z.string().uuid().optional(),
-}).strict();
-
 export type CreditNotesListFilter = z.infer<typeof CreditNotesListFilterSchema>;
-export type CreditNoteCreateInput = z.infer<typeof CreditNoteCreateSchema>;
 
 // ============================================================================
 // RESPONSE TYPES
@@ -229,30 +177,6 @@ export async function getCreditNoteInfo(
   z.string().uuid().parse(id);
 
   return client.request<CreditNote>('creditNotes.info', { id });
-}
-
-/**
- * Create a credit note
- */
-export async function createCreditNote(
-  client: TeamleaderClient,
-  input: CreditNoteCreateInput
-): Promise<CreateResponse> {
-  const validated = CreditNoteCreateSchema.parse(input);
-
-  const body: Record<string, unknown> = {
-    credit_note_date: validated.credit_note_date,
-    department_id: validated.department_id,
-    invoicee: validated.invoicee,
-    grouped_lines: validated.grouped_lines,
-    payment_term: validated.payment_term,
-  };
-
-  if (validated.note) body.note = validated.note;
-  if (validated.invoice_id) body.invoice_id = validated.invoice_id;
-  if (validated.document_template_id) body.document_template_id = validated.document_template_id;
-
-  return client.create('creditNotes.create', body);
 }
 
 /**

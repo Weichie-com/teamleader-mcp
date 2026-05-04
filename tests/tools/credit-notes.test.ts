@@ -3,7 +3,6 @@ import { mockCreditNotes, createMockFetch } from '../mocks/teamleader.js';
 import {
   listCreditNotes,
   getCreditNoteInfo,
-  createCreditNote,
   downloadCreditNote,
 } from '../../src/tools/credit-notes.js';
 import { TeamleaderClient } from '../../src/client/teamleader.js';
@@ -200,119 +199,6 @@ describe('Credit Notes Tools', () => {
 
       await expect(
         getCreditNoteInfo(errorClient, 'f1dfb84c-3c29-4548-9b9b-9090a0807000')
-      ).rejects.toThrow();
-    });
-  });
-
-  describe('teamleader_credit_note_create', () => {
-    it('should create a credit note with required fields', async () => {
-      const result = await createCreditNote(client, {
-        credit_note_date: '2026-02-15',
-        invoicee: {
-          customer: {
-            type: 'company',
-            id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a',
-          },
-        },
-        department_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742b',
-        payment_term: {
-          type: 'cash',
-        },
-        grouped_lines: [
-          {
-            section: {
-              title: 'Refund',
-            },
-            line_items: [
-              {
-                quantity: 5,
-                description: 'Refund for unused hours',
-                unit_price: {
-                  amount: 100,
-                  tax: 'excluding',
-                },
-                tax_rate_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742c',
-              },
-            ],
-          },
-        ],
-      });
-
-      expect(result.type).toBe('creditNote');
-      expect(result.id).toBe('new-credit-note-uuid');
-    });
-
-    it('should create a credit note linked to an invoice', async () => {
-      const result = await createCreditNote(client, {
-        credit_note_date: '2026-02-15',
-        invoicee: {
-          customer: {
-            type: 'company',
-            id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a',
-          },
-        },
-        department_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742b',
-        payment_term: {
-          type: 'cash',
-        },
-        grouped_lines: [],
-        invoice_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742d',
-      });
-
-      expect(result.id).toBeDefined();
-    });
-
-    it('should create a credit note with optional note', async () => {
-      const result = await createCreditNote(client, {
-        credit_note_date: '2026-02-15',
-        invoicee: {
-          customer: {
-            type: 'company',
-            id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a',
-          },
-        },
-        department_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742b',
-        payment_term: {
-          type: 'cash',
-        },
-        grouped_lines: [],
-        note: 'Refund for cancelled services',
-      });
-
-      expect(result.id).toBeDefined();
-    });
-
-    it('should validate customer type', async () => {
-      await expect(
-        createCreditNote(client, {
-          credit_note_date: '2026-02-15',
-          invoicee: {
-            customer: {
-              type: 'invalid' as 'company',
-              id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a',
-            },
-          },
-          department_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742b',
-          payment_term: { type: 'cash' },
-          grouped_lines: [],
-        })
-      ).rejects.toThrow();
-    });
-
-    it('should validate department_id is UUID', async () => {
-      await expect(
-        createCreditNote(client, {
-          credit_note_date: '2026-02-15',
-          invoicee: {
-            customer: {
-              type: 'company',
-              id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a',
-            },
-          },
-          department_id: 'not-a-uuid',
-          payment_term: { type: 'cash' },
-          grouped_lines: [],
-        })
       ).rejects.toThrow();
     });
   });

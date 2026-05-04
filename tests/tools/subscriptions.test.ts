@@ -6,7 +6,6 @@ import {
   createSubscription,
   updateSubscription,
   deactivateSubscription,
-  deleteSubscription,
 } from '../../src/tools/subscriptions.js';
 import { TeamleaderClient } from '../../src/client/teamleader.js';
 
@@ -22,7 +21,6 @@ describe('Subscriptions Tools', () => {
       'subscriptions.create': mockSubscriptions.create,
       'subscriptions.update': {},
       'subscriptions.deactivate': {},
-      'subscriptions.delete': {},
     });
     client = new TeamleaderClient({
       accessToken: 'test-token',
@@ -285,17 +283,4 @@ describe('Subscriptions Tools', () => {
     });
   });
 
-  describe('teamleader_subscription_delete', () => {
-    it('should delete a subscription by id', async () => {
-      await expect(
-        deleteSubscription(client, 'f1dfb84c-3c29-4548-9b9b-9090a080742a')
-      ).resolves.not.toThrow();
-    });
-
-    it('should validate id is UUID', async () => {
-      await expect(
-        deleteSubscription(client, 'not-a-uuid')
-      ).rejects.toThrow();
-    });
-  });
 });

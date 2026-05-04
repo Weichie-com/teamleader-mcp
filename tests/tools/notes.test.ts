@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockNotes, createMockFetch } from '../mocks/teamleader.js';
-import { listNotes, getNoteInfo, createNote, updateNote, deleteNote } from '../../src/tools/notes.js';
+import { listNotes, createNote, updateNote } from '../../src/tools/notes.js';
 import { TeamleaderClient } from '../../src/client/teamleader.js';
 
 describe('Notes Tools', () => {
@@ -11,10 +11,8 @@ describe('Notes Tools', () => {
     vi.resetAllMocks();
     mockFetch = createMockFetch({
       'notes.list': mockNotes.list,
-      'notes.info': mockNotes.info,
       'notes.create': mockNotes.create,
       'notes.update': {},
-      'notes.delete': {},
     });
     client = new TeamleaderClient({
       accessToken: 'test-token',
@@ -48,21 +46,6 @@ describe('Notes Tools', () => {
     });
   });
 
-  describe('teamleader_note_info', () => {
-    it('should get note details by id', async () => {
-      const result = await getNoteInfo(client, 'f1dfb84c-3c29-4548-9b9b-9090a080742a');
-
-      expect(result.data.id).toBe('note-uuid-1');
-      expect(result.data.content).toBe('Follow up on the proposal by end of week.');
-      expect(result.data.reminder_at).toBe('2026-02-10T09:00:00+01:00');
-      expect(result.data.creator).toEqual({ type: 'user', id: 'user-uuid-1' });
-    });
-
-    it('should validate id is a UUID', async () => {
-      await expect(getNoteInfo(client, 'invalid-not-uuid')).rejects.toThrow();
-    });
-  });
-
   describe('teamleader_note_create', () => {
     it('should create a note with subject and content', async () => {
       const result = await createNote(client, {
@@ -86,11 +69,4 @@ describe('Notes Tools', () => {
     });
   });
 
-  describe('teamleader_note_delete', () => {
-    it('should delete a note by id', async () => {
-      await expect(
-        deleteNote(client, 'f1dfb84c-3c29-4548-9b9b-9090a080742a')
-      ).resolves.toBeUndefined();
-    });
-  });
 });

@@ -270,25 +270,14 @@ export async function stopTimer(
 }
 
 /**
- * Resume a stopped timer
+ * Resume a previously stopped time tracking entry by id. Note: the
+ * Teamleader Focus endpoint lives under timeTracking, not timers.
  */
 export async function resumeTimer(
   client: TeamleaderClient,
-  id: string
+  id: string,
 ): Promise<void> {
   z.string().uuid().parse(id);
-  
-  await client.request('timers.resume', { id });
-}
 
-/**
- * Discard a timer without saving
- */
-export async function discardTimer(
-  client: TeamleaderClient,
-  id: string
-): Promise<void> {
-  z.string().uuid().parse(id);
-  
-  await client.request('timers.discard', { id });
+  await client.request('timeTracking.resume', { id });
 }

@@ -252,13 +252,14 @@ export async function updateEvent(
 }
 
 /**
- * Delete an event
+ * Cancel an event. Teamleader Focus has no events.delete — cancelling is
+ * the closest equivalent and removes the event from active calendars.
  */
-export async function deleteEvent(
+export async function cancelEvent(
   client: TeamleaderClient,
-  id: string
+  id: string,
 ): Promise<void> {
   z.string().uuid().parse(id);
-  
-  await client.request('events.delete', { id });
+
+  await client.request('events.cancel', { id });
 }

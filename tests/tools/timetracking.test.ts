@@ -14,7 +14,6 @@ import {
   updateTimer,
   stopTimer,
   resumeTimer,
-  discardTimer,
   TimeTrackingListFilterSchema,
   TimeTrackingAddSchema,
   TimeTrackingUpdateSchema,
@@ -314,20 +313,10 @@ describe('Time Tracking Tools', () => {
     describe('resumeTimer', () => {
       it('should resume a stopped timer', async () => {
         const client = createMockClient({
-          'timers.resume': {},
+          'timeTracking.resume': {},
         });
 
         await expect(resumeTimer(client, 'fd48d4a3-b9dc-4eac-8071-5889c9f21e5d')).resolves.toBeUndefined();
-      });
-    });
-
-    describe('discardTimer', () => {
-      it('should discard a timer', async () => {
-        const client = createMockClient({
-          'timers.discard': {},
-        });
-
-        await expect(discardTimer(client, 'fd48d4a3-b9dc-4eac-8071-5889c9f21e5d')).resolves.toBeUndefined();
       });
     });
   });

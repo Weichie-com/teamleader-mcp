@@ -1,12 +1,14 @@
 /**
  * Notes Tools for Teamleader Focus
  *
- * API Endpoints:
- * - POST notes.list - List notes for a subject
- * - POST notes.info - Get note details
+ * API Endpoints (per developer.focus.teamleader.eu):
+ * - POST notes.list   - List notes for a subject
  * - POST notes.create - Create a note
  * - POST notes.update - Update a note
- * - POST notes.delete - Delete a note
+ *
+ * Note: Teamleader Focus does NOT expose notes.info or notes.delete.
+ * Get note details by listing notes on the parent subject and filtering
+ * client-side. There is no API surface to delete a note.
  */
 
 import { z } from 'zod';
@@ -92,18 +94,6 @@ export async function listNotes(
 }
 
 /**
- * Get detailed information about a specific note
- */
-export async function getNoteInfo(
-  client: TeamleaderClient,
-  id: string
-): Promise<ApiResponse<Note>> {
-  z.string().uuid().parse(id);
-
-  return client.request<Note>('notes.info', { id });
-}
-
-/**
  * Create a new note on a subject
  */
 export async function createNote(
@@ -141,14 +131,3 @@ export async function updateNote(
   await client.request('notes.update', body);
 }
 
-/**
- * Delete a note
- */
-export async function deleteNote(
-  client: TeamleaderClient,
-  id: string
-): Promise<void> {
-  z.string().uuid().parse(id);
-
-  await client.request('notes.delete', { id });
-}

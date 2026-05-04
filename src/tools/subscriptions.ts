@@ -313,14 +313,3 @@ export async function deactivateSubscription(
   await client.request('subscriptions.deactivate', { id });
 }
 
-/**
- * Delete a subscription
- */
-export async function deleteSubscription(
-  client: TeamleaderClient,
-  id: string
-): Promise<void> {
-  z.string().uuid().parse(id);
-
-  await client.request('subscriptions.delete', { id });
-}

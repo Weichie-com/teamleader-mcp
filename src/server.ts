@@ -114,8 +114,9 @@ const TOOLS = [
     },
   },
   {
-    name: 'teamleader_event_delete',
-    description: 'Delete a calendar event from Teamleader Focus.',
+    name: 'teamleader_event_cancel',
+    description:
+      'Cancel a calendar event. Teamleader Focus does not expose events.delete — cancellation removes the event from active calendars and is the closest equivalent.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1073,17 +1074,6 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  {
-    name: 'teamleader_timer_discard',
-    description: 'Discard a timer without saving the time entry.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Timer UUID' },
-      },
-      required: ['id'],
-    },
-  },
 
   // ============================================================================
   // EMAIL TRACKING TOOLS
@@ -1365,17 +1355,6 @@ const TOOLS = [
       required: ['id'],
     },
   },
-  {
-    name: 'teamleader_subscription_delete',
-    description: 'Delete a subscription permanently.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Subscription UUID (required)' },
-      },
-      required: ['id'],
-    },
-  },
 
   // ============================================================================
   // CREDIT NOTES TOOLS
@@ -1412,24 +1391,6 @@ const TOOLS = [
     },
   },
   {
-    name: 'teamleader_credit_note_create',
-    description: 'Create a new credit note in Teamleader Focus.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        credit_note_date: { type: 'string', description: 'Credit note date YYYY-MM-DD (required)' },
-        department_id: { type: 'string', description: 'Department UUID (required)' },
-        invoicee: { type: 'object', description: 'Customer details: {customer: {type, id}, for_attention_of?} (required)' },
-        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items grouped by section (required)' },
-        payment_term: { type: 'object', description: 'Payment term: {type, days?} (required)' },
-        note: { type: 'string', description: 'Note' },
-        invoice_id: { type: 'string', description: 'Link to original invoice UUID' },
-        document_template_id: { type: 'string', description: 'Document template UUID' },
-      },
-      required: ['credit_note_date', 'department_id', 'invoicee', 'grouped_lines', 'payment_term'],
-    },
-  },
-  {
     name: 'teamleader_credit_note_download',
     description: 'Get download URL for a credit note PDF.',
     inputSchema: {
@@ -1460,17 +1421,6 @@ const TOOLS = [
     },
   },
   {
-    name: 'teamleader_note_info',
-    description: 'Get detailed information about a specific note.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Note UUID (required)' },
-      },
-      required: ['id'],
-    },
-  },
-  {
     name: 'teamleader_note_create',
     description: 'Create an internal note on a contact, company, deal, project, milestone, or ticket.',
     inputSchema: {
@@ -1495,17 +1445,6 @@ const TOOLS = [
         reminder_at: { type: 'string', description: 'Reminder datetime, or null to remove' },
       },
       required: ['id', 'content'],
-    },
-  },
-  {
-    name: 'teamleader_note_delete',
-    description: 'Delete a note.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Note UUID (required)' },
-      },
-      required: ['id'],
     },
   },
 
@@ -1694,31 +1633,6 @@ const TOOLS = [
         configuration: { type: 'object', properties: { options: { type: 'array', items: { type: 'string' }, description: 'Options for single_select or multi_select fields' } }, description: 'Configuration (e.g. options for select fields)' },
       },
       required: ['context', 'label', 'type'],
-    },
-  },
-  {
-    name: 'teamleader_custom_field_update',
-    description: 'Update an existing custom field definition in Teamleader Focus.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Custom field definition UUID (required)' },
-        label: { type: 'string', description: 'New label for the custom field' },
-        required: { type: 'boolean', description: 'Whether the field is required' },
-        configuration: { type: 'object', properties: { options: { type: 'array', items: { type: 'string' }, description: 'Options for single_select or multi_select fields' } }, description: 'Configuration (e.g. options for select fields)' },
-      },
-      required: ['id'],
-    },
-  },
-  {
-    name: 'teamleader_custom_field_delete',
-    description: 'Delete a custom field definition from Teamleader Focus. This is irreversible.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'Custom field definition UUID (required)' },
-      },
-      required: ['id'],
     },
   },
 
@@ -1916,10 +1830,10 @@ export function createServer(
           await calendar.updateEvent(client, id, input);
           return { content: [{ type: 'text', text: 'Event updated successfully' }] };
         }
-        case 'teamleader_event_delete': {
+        case 'teamleader_event_cancel': {
           const { id } = args as { id: string };
-          await calendar.deleteEvent(client, id);
-          return { content: [{ type: 'text', text: 'Event deleted successfully' }] };
+          await calendar.cancelEvent(client, id);
+          return { content: [{ type: 'text', text: 'Event cancelled successfully' }] };
         }
 
         // =====================================================================
@@ -2428,11 +2342,6 @@ export function createServer(
           await timetracking.resumeTimer(client, id);
           return { content: [{ type: 'text', text: 'Timer resumed successfully' }] };
         }
-        case 'teamleader_timer_discard': {
-          const { id } = args as { id: string };
-          await timetracking.discardTimer(client, id);
-          return { content: [{ type: 'text', text: 'Timer discarded successfully' }] };
-        }
 
         // =====================================================================
         // EMAIL TRACKING TOOLS
@@ -2536,11 +2445,6 @@ export function createServer(
           await subscriptions.deactivateSubscription(client, id);
           return { content: [{ type: 'text', text: 'Subscription deactivated successfully' }] };
         }
-        case 'teamleader_subscription_delete': {
-          const { id } = args as { id: string };
-          await subscriptions.deleteSubscription(client, id);
-          return { content: [{ type: 'text', text: 'Subscription deleted successfully' }] };
-        }
 
         // =====================================================================
         // CREDIT NOTES TOOLS
@@ -2559,11 +2463,6 @@ export function createServer(
         case 'teamleader_credit_note_info': {
           const { id } = args as { id: string };
           const result = await creditNotes.getCreditNoteInfo(client, id);
-          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
-        }
-        case 'teamleader_credit_note_create': {
-          const input = args as creditNotes.CreditNoteCreateInput;
-          const result = await creditNotes.createCreditNote(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_credit_note_download': {
@@ -2587,11 +2486,6 @@ export function createServer(
           const result = await notes.listNotes(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
-        case 'teamleader_note_info': {
-          const { id } = args as { id: string };
-          const result = await notes.getNoteInfo(client, id);
-          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
-        }
         case 'teamleader_note_create': {
           const { subject_type, subject_id, content, reminder_at } = args as {
             subject_type: string;
@@ -2611,11 +2505,6 @@ export function createServer(
           const input = args as notes.NoteUpdateInput;
           await notes.updateNote(client, input);
           return { content: [{ type: 'text', text: 'Note updated successfully' }] };
-        }
-        case 'teamleader_note_delete': {
-          const { id } = args as { id: string };
-          await notes.deleteNote(client, id);
-          return { content: [{ type: 'text', text: 'Note deleted successfully' }] };
         }
 
         // =====================================================================
@@ -2759,16 +2648,6 @@ export function createServer(
           const input = args as customFields.CustomFieldCreateInput;
           const result = await customFields.createCustomField(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
-        }
-        case 'teamleader_custom_field_update': {
-          const input = args as customFields.CustomFieldUpdateInput;
-          await customFields.updateCustomField(client, input);
-          return { content: [{ type: 'text', text: 'Custom field definition updated successfully' }] };
-        }
-        case 'teamleader_custom_field_delete': {
-          const { id } = args as { id: string };
-          await customFields.deleteCustomField(client, id);
-          return { content: [{ type: 'text', text: 'Custom field definition deleted successfully' }] };
         }
 
         // =====================================================================

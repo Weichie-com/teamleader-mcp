@@ -73,16 +73,6 @@ export const CustomFieldCreateSchema = z.object({
 
 export type CustomFieldCreateInput = z.infer<typeof CustomFieldCreateSchema>;
 
-export const CustomFieldUpdateSchema = z.object({
-  id: z.string().uuid().describe('Custom field definition UUID'),
-  label: z.string().optional().describe('New label for the custom field'),
-  required: z.boolean().optional().describe('Whether the field is required'),
-  configuration: z.object({
-    options: z.array(z.string()).optional().describe('Options for single_select or multi_select fields'),
-  }).optional().describe('Configuration (e.g. options for select fields)'),
-}).strict();
-
-export type CustomFieldUpdateInput = z.infer<typeof CustomFieldUpdateSchema>;
 
 // ============================================================================
 // RESPONSE TYPES
@@ -153,23 +143,3 @@ export async function createCustomField(
   return client.request<CustomFieldDefinition>('customFieldDefinitions.create', validated);
 }
 
-/**
- * Update a custom field definition
- */
-export async function updateCustomField(
-  client: TeamleaderClient,
-  input: CustomFieldUpdateInput
-): Promise<void> {
-  const validated = CustomFieldUpdateSchema.parse(input);
-  await client.request('customFieldDefinitions.update', validated);
-}
-
-/**
- * Delete a custom field definition
- */
-export async function deleteCustomField(
-  client: TeamleaderClient,
-  id: string
-): Promise<void> {
-  await client.request('customFieldDefinitions.delete', { id });
-}
