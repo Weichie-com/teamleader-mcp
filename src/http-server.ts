@@ -9,7 +9,7 @@
  * Endpoint: POST|GET|DELETE /mcp/:tenantId
  */
 
-import crypto, { randomUUID } from 'crypto';
+import crypto, { createHash, randomUUID } from 'crypto';
 import express, { Request, Response } from 'express';
 import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -67,6 +67,24 @@ interface SessionEntry {
   internalId: string;
   lastActivity: number;
   tokenExpiresAt: number | null;
+}
+
+interface OAuthTokenRow extends RowDataPacket {
+  id: string;
+  credential_id: string;
+  scopes: string;
+  expires_at: string;
+  tenant_id: string;
+  tool_allowlist: string | null;
+  credential_revoked_at: string | null;
+  access_token: string;
+  refresh_token: string;
+  token_expires_at: string | null;
+  plan: string;
+  calls_this_month: number;
+  is_active: number;
+  trial_ends_at: string | null;
+  internal_id: string;
 }
 
 // =============================================================================
@@ -185,6 +203,40 @@ async function incrementCallCount(tenantId: string): Promise<void> {
   await pool.execute(
     'UPDATE tenants SET calls_this_month = calls_this_month + 1 WHERE id = ?',
     [tenantId]
+  );
+}
+
+/**
+ * Resolve an OAuth bearer token (raw, SHA-256 hashed before lookup) to a
+ * credential + tenant row. Returns undefined when the token is unknown,
+ * expired, or its parent credential is revoked.
+ */
+async function resolveOAuthToken(rawToken: string): Promise<OAuthTokenRow | undefined> {
+  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  const [rows] = await pool.execute<OAuthTokenRow[]>(
+    `SELECT t.id, t.credential_id, t.scopes, t.expires_at,
+            c.tenant_id, c.tool_allowlist, c.revoked_at AS credential_revoked_at,
+            tn.id AS internal_id, tn.access_token, tn.refresh_token,
+            tn.token_expires_at, tn.plan, tn.calls_this_month, tn.is_active, tn.trial_ends_at
+       FROM mcp_access_tokens t
+       JOIN mcp_credentials c ON c.id = t.credential_id
+       JOIN tenants tn ON tn.id = c.tenant_id
+      WHERE t.token_hash = ?
+      LIMIT 1`,
+    [tokenHash]
+  );
+  const row = rows[0];
+  if (!row) return undefined;
+  if (row.credential_revoked_at) return undefined;
+  if (new Date(row.expires_at) < new Date()) return undefined;
+  return row;
+}
+
+async function touchOAuthCredential(credentialId: string): Promise<void> {
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+  await pool.execute(
+    'UPDATE mcp_credentials SET last_used_at = ? WHERE id = ?',
+    [now, credentialId]
   );
 }
 
@@ -733,6 +785,189 @@ async function createApp(): Promise<express.Application> {
       log(`Session terminated by client: ${key}`);
     } catch (err) {
       log(`Error handling DELETE /mcp/${tenantId}: ${err}`);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Internal server error' });
+      }
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // OAuth-authenticated MCP endpoint: POST /mcp (no tenant in URL — token does
+  // the work). Bearer token → mcp_access_tokens lookup → credential + tenant +
+  // scope context. Scope context is passed to createServer so tools/list and
+  // tools/call are filtered to the credential's grant.
+  // -------------------------------------------------------------------------
+  app.options('/mcp', (_req: Request, res: Response) => {
+    res.status(204).end();
+  });
+
+  app.post('/mcp', async (req: Request, res: Response) => {
+    const startTime = Date.now();
+    const authHeader = headerStr(req.headers['authorization']);
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res
+        .status(401)
+        .set('WWW-Authenticate', 'Bearer realm="Teamleader MCP", error="invalid_token"')
+        .json({ error: 'Bearer token required' });
+      return;
+    }
+    const rawToken = authHeader.slice('Bearer '.length).trim();
+
+    const tokenRow = await resolveOAuthToken(rawToken);
+    if (!tokenRow) {
+      res
+        .status(401)
+        .set('WWW-Authenticate', 'Bearer realm="Teamleader MCP", error="invalid_token"')
+        .json({ error: 'Token invalid, expired, or revoked' });
+      return;
+    }
+
+    // Build tenant view for downstream helpers (mirrors UUID-path shape).
+    const tenant: TenantRow = {
+      id: tokenRow.internal_id,
+      mcp_uuid: tokenRow.internal_id, // not used here, reused as namespace key
+      company_name: '',
+      company_id: '',
+      access_token: tokenRow.access_token,
+      refresh_token: tokenRow.refresh_token,
+      token_expires_at: tokenRow.token_expires_at,
+      is_active: tokenRow.is_active,
+      plan: tokenRow.plan,
+      calls_this_month: tokenRow.calls_this_month,
+      trial_ends_at: tokenRow.trial_ends_at,
+    } as TenantRow;
+
+    if (!tenant.is_active) {
+      res.status(403).json({ error: 'Tenant is deactivated' });
+      return;
+    }
+
+    const planLimit = tenant.plan in PLAN_LIMITS ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
+    if (isToolsCall(req.body) && planLimit !== null && tenant.calls_this_month >= planLimit) {
+      const requestId = (req.body as Record<string, unknown>).id ?? null;
+      const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadmcp.weichie.app'}/billing/upgrade`;
+      res.status(200).json({
+        jsonrpc: '2.0',
+        id: requestId,
+        result: {
+          content: [{ type: 'text', text: `Monthly API call limit reached on the "${tenant.plan}" plan. Upgrade at: ${upgradeUrl}` }],
+          isError: true,
+        },
+      });
+      return;
+    }
+
+    const scopes = JSON.parse(tokenRow.scopes) as string[];
+    const toolAllowlist = tokenRow.tool_allowlist ? (JSON.parse(tokenRow.tool_allowlist) as string[]) : null;
+
+    // Sessions are namespaced per credential, not per tenant — multiple
+    // credentials within the same tenant get isolated MCP sessions.
+    const namespaceKey = `oauth:${tokenRow.credential_id}`;
+    const existingSessionId = headerStr(req.headers['mcp-session-id']);
+
+    try {
+      if (existingSessionId) {
+        const key = sessionKey(namespaceKey, existingSessionId);
+        const session = sessions.get(key);
+        if (session) {
+          touchSession(key);
+          await ensureFreshToken(session);
+          const methodName = extractMethodName(req.body);
+          const getBody = interceptResponse(res);
+          await session.transport.handleRequest(req, res, req.body);
+          if (methodName) {
+            const elapsed = Date.now() - startTime;
+            const httpOk = res.statusCode >= 200 && res.statusCode < 400;
+            const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
+            try {
+              await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk);
+              if (isToolsCall(req.body)) await incrementCallCount(tenant.id);
+              await touchOAuthCredential(tokenRow.credential_id);
+            } catch (logErr) {
+              log(`Failed to log API call: ${logErr}`);
+            }
+          }
+          return;
+        }
+        res.status(404).json({
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Session not found. Please re-initialize.' },
+          id: (req.body as Record<string, unknown>)?.id ?? null,
+        });
+        return;
+      }
+
+      // New session: decrypt the tenant's Teamleader token and build the MCP server.
+      let accessToken: string;
+      try {
+        accessToken = laravelDecrypt(tenant.access_token, APP_KEY);
+      } catch (decryptErr) {
+        log(`Token decryption failed for tenant ${tenant.id}: ${decryptErr}`);
+        res.status(500).json({ error: 'Failed to decrypt tenant credentials' });
+        return;
+      }
+      const client = new TeamleaderClient({ accessToken });
+      const refreshCallback = async (): Promise<string> => {
+        const currentTenant = await getTenant(tokenRow.internal_id);
+        // OAuth flow does not key on mcp_uuid; fall back to direct id lookup.
+        const fresh = currentTenant ?? tenant;
+        if (!fresh.refresh_token) throw new Error('No refresh token available');
+        const result = await refreshTeamleaderToken(fresh.id, fresh.refresh_token);
+        return result.accessToken;
+      };
+
+      const server = createServer(client, refreshCallback, {
+        scopes,
+        toolAllowlist,
+        // OAuth endpoint is not deprecated — only UUID is.
+        deprecationPhase: 'none',
+        migrateUrl: process.env.MCP_MIGRATE_URL ?? 'https://teamleadmcp.weichie.app/migrate',
+      });
+
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => randomUUID(),
+      });
+      transport.onclose = () => {
+        const sid = transport.sessionId;
+        if (sid) {
+          const key = sessionKey(namespaceKey, sid);
+          sessions.delete(key);
+          log(`OAuth session closed: ${key}`);
+        }
+      };
+      await server.connect(transport);
+      const getBody = interceptResponse(res);
+      await transport.handleRequest(req, res, req.body);
+      const newSessionId = transport.sessionId;
+      if (newSessionId) {
+        const key = sessionKey(namespaceKey, newSessionId);
+        sessions.set(key, {
+          transport,
+          server,
+          client,
+          mcpUuid: namespaceKey,
+          internalId: tenant.id,
+          lastActivity: Date.now(),
+          tokenExpiresAt: tenant.token_expires_at ? new Date(tenant.token_expires_at).getTime() : null,
+        });
+        log(`New OAuth session created: ${key}`);
+      }
+
+      const methodName = extractMethodName(req.body);
+      if (methodName) {
+        const elapsed = Date.now() - startTime;
+        const httpOk = res.statusCode >= 200 && res.statusCode < 400;
+        const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
+        try {
+          await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk);
+          if (isToolsCall(req.body)) await incrementCallCount(tenant.id);
+          await touchOAuthCredential(tokenRow.credential_id);
+        } catch (logErr) {
+          log(`Failed to log API call: ${logErr}`);
+        }
+      }
+    } catch (err) {
+      log(`Error handling POST /mcp (oauth): ${err}`);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Internal server error' });
       }
