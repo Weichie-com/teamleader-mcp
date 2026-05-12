@@ -37,6 +37,7 @@ import * as calls from './tools/calls.js';
 import * as tags from './tools/tags.js';
 import * as customFields from './tools/custom-fields.js';
 import * as tasks from './tools/tasks.js';
+import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
 // Tool definitions
 const TOOLS = [
@@ -1746,9 +1747,40 @@ const TOOLS = [
  */
 type TokenRefreshCallback = () => Promise<string>;
 
+/**
+ * Per-request scope context. When omitted, the server is in legacy mode
+ * (full access — used by stdio CLI and by `UUID_DEPRECATION_PHASE=none`).
+ *
+ * - `scopes`: OAuth scope strings (`tl:<group>.<mode>`). When set, tools/list
+ *   is filtered to entries the token may call, and tools/call rejects calls
+ *   that fall outside the permitted scope set.
+ * - `toolAllowlist`: optional per-token whitelist of tool names. null = no
+ *   per-tool restriction beyond scope.
+ * - `deprecationPhase`: applies only to the legacy UUID endpoint.
+ *     - 'none'         — unchanged behaviour, write tools work
+ *     - 'readonly'     — write tools return an MCP error pointing at migrate
+ *     - 'migrate-only' — tools/list shrinks to a single `teamleader_migrate`
+ * - `migrateUrl`: surfaced in deprecation error messages so the LLM can
+ *   relay it to the user.
+ */
+export interface ScopeContext {
+  scopes?: readonly string[];
+  toolAllowlist?: readonly string[] | null;
+  deprecationPhase?: 'none' | 'readonly' | 'migrate-only';
+  migrateUrl?: string;
+}
+
+const MIGRATE_TOOL = {
+  name: 'teamleader_migrate',
+  description:
+    'This Teamleader MCP endpoint has been deprecated as of 2026-07-01. Migrate to OAuth to keep using the server: call this tool or visit the migration URL.',
+  inputSchema: { type: 'object', properties: {} },
+};
+
 export function createServer(
-  client: TeamleaderClient, 
-  onTokenRefresh?: TokenRefreshCallback
+  client: TeamleaderClient,
+  onTokenRefresh?: TokenRefreshCallback,
+  context: ScopeContext = {},
 ): Server {
   const server = new Server(
     {
@@ -1793,14 +1825,89 @@ export function createServer(
     }
   }
 
-  // List available tools
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOLS,
-  }));
+  const migrateUrl = context.migrateUrl ?? 'https://teamleadmcp.weichie.app/migrate';
 
-  // Handle tool calls
+  // List available tools — filtered by scopes / allowlist / deprecation phase.
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    // Hard deprecation: only the migrate helper is exposed.
+    if (context.deprecationPhase === 'migrate-only') {
+      return { tools: [MIGRATE_TOOL] };
+    }
+
+    let tools = TOOLS as Array<{ name: string; description: string; inputSchema: unknown }>;
+
+    // Scope-based filtering (only when a scope set was provided).
+    if (context.scopes !== undefined) {
+      tools = filterToolsByScopes(tools, context.scopes, context.toolAllowlist ?? null);
+    } else if (context.toolAllowlist) {
+      tools = tools.filter((t) => context.toolAllowlist!.includes(t.name));
+    }
+
+    // Read-only window: keep write tools listed but flag them so the LLM
+    // surfaces the migration prompt up-front instead of after a failed call.
+    if (context.deprecationPhase === 'readonly') {
+      tools = tools.map((t) => {
+        if (toolMode(t.name) === 'write') {
+          return {
+            ...t,
+            description:
+              `⚠️ DEPRECATED on this connection: this write tool is disabled until you migrate to OAuth. Migrate at ${migrateUrl} to keep write access. — ${t.description}`,
+          };
+        }
+        return t;
+      });
+    }
+
+    return { tools };
+  });
+
+  // Handle tool calls — gate on scopes + deprecation phase.
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
+
+    // Migrate-only phase: every call returns the migration helper response.
+    if (context.deprecationPhase === 'migrate-only') {
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `This Teamleader MCP endpoint has been deprecated. Migrate to OAuth at ${migrateUrl} to continue using the server.`,
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    // Read-only phase: refuse write calls but pass reads through.
+    if (context.deprecationPhase === 'readonly' && toolMode(name) === 'write') {
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Write access on this legacy MCP endpoint was disabled on 2026-06-01. Migrate to OAuth at ${migrateUrl} to keep write access. Read tools still work on this connection.`,
+          },
+        ],
+        isError: true,
+      };
+    }
+
+    // OAuth context — verify scope + allowlist.
+    if (context.scopes !== undefined) {
+      if (context.toolAllowlist && !context.toolAllowlist.includes(name)) {
+        return {
+          content: [{ type: 'text', text: `Tool "${name}" is not in this credential's tool allowlist.` }],
+          isError: true,
+        };
+      }
+      const decision = permits(context.scopes, name);
+      if (!decision.ok) {
+        const detail =
+          decision.reason === 'unknown_tool'
+            ? `Tool "${name}" is not recognised.`
+            : `Tool "${name}" requires scope "${decision.needed}" which this token does not have.`;
+        return { content: [{ type: 'text', text: detail }], isError: true };
+      }
+    }
 
     // Wrap entire tool execution for automatic retry on 401
     const executeTool = async () => {

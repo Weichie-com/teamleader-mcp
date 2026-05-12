@@ -568,8 +568,16 @@ async function createApp(): Promise<express.Application> {
         return result.accessToken;
       };
 
-      // Create MCP server
-      const server = createServer(client, refreshCallback);
+      // Create MCP server — for UUID endpoints, derive deprecation context
+      // from env so we can flip phases (none → readonly → migrate-only)
+      // without a deploy.
+      const deprecationPhase =
+        (process.env.UUID_DEPRECATION_PHASE as 'none' | 'readonly' | 'migrate-only' | undefined) ?? 'none';
+      const migrateUrl = process.env.MCP_MIGRATE_URL ?? 'https://teamleadmcp.weichie.app/migrate';
+      const server = createServer(client, refreshCallback, {
+        deprecationPhase,
+        migrateUrl,
+      });
 
       // Create transport
       const transport = new StreamableHTTPServerTransport({
