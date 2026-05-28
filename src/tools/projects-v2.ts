@@ -267,9 +267,9 @@ export async function projectsInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Project>> {
-  const body = { 
+  const body = {
     id,
-    includes: 'custom_fields,legacy_project'
+    includes: 'custom_fields'
   };
   return client.request<Project>('projects-v2/projects.info', body);
 }
