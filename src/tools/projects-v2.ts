@@ -267,11 +267,11 @@ export async function projectsInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Project>> {
-  const body = {
-    id,
-    includes: 'custom_fields'
-  };
-  return client.request<Project>('projects-v2/projects.info', body);
+  // projects.info does NOT accept `custom_fields` as an include (that token is
+  // only valid on projects.list); custom fields are returned by default here.
+  // Sending any unsupported include triggers "includes must be valid", so we
+  // send no includes at all.
+  return client.request<Project>('projects-v2/projects.info', { id });
 }
 
 /**
