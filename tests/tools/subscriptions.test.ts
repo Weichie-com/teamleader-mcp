@@ -210,6 +210,76 @@ describe('Subscriptions Tools', () => {
       expect(result.id).toBe('new-subscription-uuid');
     });
 
+    // Capture the request body sent to the Teamleader API.
+    const baseInput = () => ({
+      title: 'Sub',
+      invoicee: { customer: { type: 'company' as const, id: 'f1dfb84c-3c29-4548-9b9b-9090a080742a' } },
+      department_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742b',
+      payment_term: { type: 'cash' as const },
+      grouped_lines: [
+        {
+          section: { title: 'Services' },
+          line_items: [
+            { quantity: 1, description: 'Hosting', unit_price: { amount: 100, tax: 'excluding' as const }, tax_rate_id: 'f1dfb84c-3c29-4548-9b9b-9090a080742c' },
+          ],
+        },
+      ],
+      starts_on: '2026-04-01',
+    });
+
+    function captureClient() {
+      let body: Record<string, unknown> | undefined;
+      const fetch = async (_url: string, options?: RequestInit): Promise<Response> => {
+        body = JSON.parse(options?.body as string);
+        return new Response(JSON.stringify({ data: { type: 'subscription', id: 'new-subscription-uuid' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'X-RateLimit-Limit': '200', 'X-RateLimit-Remaining': '199' },
+        });
+      };
+      const c = new TeamleaderClient({ accessToken: 'test-token', fetch: fetch as unknown as typeof fetch });
+      return { client: c, getBody: () => body };
+    }
+
+    it('derives billing_cycle from repeat_after and defaults invoice_generation to draft', async () => {
+      const { client: c, getBody } = captureClient();
+      await createSubscription(c, { ...baseInput(), repeat_after: { amount: 1, unit: 'month' } });
+      const body = getBody()!;
+      expect(body.billing_cycle).toEqual({ periodicity: { unit: 'month', period: 1 }, days_in_advance: 0 });
+      expect(body.invoice_generation).toEqual({ action: 'draft' });
+      expect(body.repeat_after).toBeUndefined();
+    });
+
+    it('forwards an explicit billing_cycle and invoice_generation', async () => {
+      const { client: c, getBody } = captureClient();
+      await createSubscription(c, {
+        ...baseInput(),
+        billing_cycle: { periodicity: { unit: 'week', period: 2 }, days_in_advance: 7 },
+        invoice_generation: { action: 'book_and_send', sending_methods: [{ method: 'email' }] },
+      });
+      const body = getBody()!;
+      expect(body.billing_cycle).toEqual({ periodicity: { unit: 'week', period: 2 }, days_in_advance: 7 });
+      expect(body.invoice_generation).toEqual({ action: 'book_and_send', sending_methods: [{ method: 'email' }] });
+    });
+
+    it('throws on a daily repeat_after (not supported by billing_cycle)', async () => {
+      await expect(
+        createSubscription(client, { ...baseInput(), repeat_after: { amount: 1, unit: 'day' } })
+      ).rejects.toThrow(/daily billing cycle/);
+    });
+
+    it('throws when neither billing_cycle nor repeat_after is given', async () => {
+      await expect(createSubscription(client, baseInput())).rejects.toThrow(/billing_cycle is required/);
+    });
+
+    it('rejects a period that is invalid for its unit', async () => {
+      await expect(
+        createSubscription(client, {
+          ...baseInput(),
+          billing_cycle: { periodicity: { unit: 'month', period: 5 as 1 }, days_in_advance: 0 },
+        })
+      ).rejects.toThrow();
+    });
+
     it('should validate customer type', async () => {
       await expect(
         createSubscription(client, {
