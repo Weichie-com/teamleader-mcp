@@ -37,6 +37,7 @@ import * as calls from './tools/calls.js';
 import * as tags from './tools/tags.js';
 import * as customFields from './tools/custom-fields.js';
 import * as tasks from './tools/tasks.js';
+import * as files from './tools/files.js';
 
 // Tool definitions
 const TOOLS = [
@@ -1449,6 +1450,46 @@ const TOOLS = [
   },
 
   // ============================================================================
+  // FILES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_files_list',
+    description: 'List files attached to a company, contact, deal, invoice, credit note, product, project, or ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['company', 'contact', 'deal', 'invoice', 'creditNote', 'product', 'project', 'nextgenProject', 'ticket'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+      required: ['subject_type', 'subject_id'],
+    },
+  },
+  {
+    name: 'teamleader_file_info',
+    description: 'Get metadata for a single file (name, mime type, size, folder, uploader).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'File UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_file_download',
+    description: 'Request a temporary download URL for a file. The returned location is short-lived (see expires_at).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'File UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
   // USERS, TEAMS & DEPARTMENTS TOOLS
   // ============================================================================
   {
@@ -2505,6 +2546,32 @@ export function createServer(
           const input = args as notes.NoteUpdateInput;
           await notes.updateNote(client, input);
           return { content: [{ type: 'text', text: 'Note updated successfully' }] };
+        }
+
+        // =====================================================================
+        // FILES TOOLS
+        // =====================================================================
+        case 'teamleader_files_list': {
+          const { subject_type, subject_id, page_size, page_number } = args as {
+            subject_type: files.FilesListFilter['subject']['type'];
+            subject_id: string;
+            page_size?: number;
+            page_number?: number;
+          };
+          const filter = { subject: { type: subject_type, id: subject_id } };
+          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const result = await files.listFiles(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_file_info': {
+          const { id } = args as { id: string };
+          const result = await files.fileInfo(client, { id });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_file_download': {
+          const { id } = args as { id: string };
+          const result = await files.downloadFile(client, { id });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 
         // =====================================================================
