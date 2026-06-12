@@ -16,8 +16,17 @@ import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/te
 // ZOD SCHEMAS
 // ============================================================================
 
+// timeTracking.add accepts nextgenTask (new projects); update, list and timers do not
+const ADD_SUBJECT_TYPES = ['company', 'contact', 'event', 'milestone', 'nextgenTask', 'ticket', 'todo'] as const;
+const SUBJECT_TYPES = ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'] as const;
+
+const AddSubjectSchema = z.object({
+  type: z.enum(ADD_SUBJECT_TYPES),
+  id: z.string().uuid(),
+});
+
 const SubjectSchema = z.object({
-  type: z.enum(['milestone', 'ticket', 'nextgenTask']),
+  type: z.enum(SUBJECT_TYPES),
   id: z.string().uuid(),
 });
 
@@ -46,7 +55,7 @@ export const TimeTrackingAddSchema = z.object({
   ended_at: z.string().describe('ISO 8601 datetime'),
   duration: z.number().int().positive().optional().describe('Duration in seconds, used when ended_at is not provided'),
   description: z.string().optional(),
-  subject: SubjectSchema.optional(),
+  subject: AddSubjectSchema.optional(),
   invoiceable: z.boolean().optional().default(true),
 }).strict();
 
@@ -65,6 +74,8 @@ export const TimeTrackingUpdateSchema = z.object({
 export type TimeTrackingListFilter = z.infer<typeof TimeTrackingListFilterSchema>;
 export type TimeTrackingAddInput = z.infer<typeof TimeTrackingAddSchema>;
 export type TimeTrackingUpdateInput = z.infer<typeof TimeTrackingUpdateSchema>;
+export type AddSubjectType = (typeof ADD_SUBJECT_TYPES)[number];
+export type SubjectType = (typeof SUBJECT_TYPES)[number];
 
 // ============================================================================
 // RESPONSE TYPES
@@ -222,7 +233,7 @@ export async function startTimer(
   client: TeamleaderClient,
   workTypeId?: string,
   description?: string,
-  subject?: { type: 'milestone' | 'ticket' | 'nextgenTask'; id: string },
+  subject?: { type: SubjectType; id: string },
   invoiceable?: boolean
 ): Promise<CreateResponse> {
   const body: Record<string, unknown> = {};
@@ -247,7 +258,7 @@ export async function updateTimer(
   updates: {
     work_type_id?: string | null;
     description?: string | null;
-    subject?: { type: 'milestone' | 'ticket' | 'nextgenTask'; id: string } | null;
+    subject?: { type: SubjectType; id: string } | null;
     invoiceable?: boolean;
     started_at?: string;
   }

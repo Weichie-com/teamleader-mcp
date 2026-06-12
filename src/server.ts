@@ -940,7 +940,7 @@ const TOOLS = [
         user_id: { type: 'string', description: 'Filter by user UUID' },
         started_after: { type: 'string', description: 'Filter by start date (ISO 8601)' },
         started_before: { type: 'string', description: 'Filter by start date (ISO 8601)' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
         sort_by: { type: 'string', enum: ['started_at'], description: 'Sort field' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
@@ -962,7 +962,7 @@ const TOOLS = [
   },
   {
     name: 'teamleader_timetracking_add',
-    description: 'Add a new time tracking entry in Teamleader Focus.',
+    description: 'Add a new time tracking entry in Teamleader Focus. To link the entry to a project, use a subject: legacy projects use milestone/todo/event, new (nextgen) projects use nextgenTask. Note: invoiceable only takes effect when the entry is linked to a billable subject; without a subject Teamleader stores the entry as non-billable.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -973,16 +973,16 @@ const TOOLS = [
         work_type_id: { type: 'string', description: 'Work type UUID' },
         user_id: { type: 'string', description: 'User UUID (defaults to authenticated user)' },
         started_on: { type: 'string', description: 'Date (YYYY-MM-DD) — used with duration instead of started_at' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Link to subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'milestone', 'nextgenTask', 'ticket', 'todo'], description: 'Link to subject type. Use todo for legacy project tasks, nextgenTask for new-project task UUIDs (from teamleader_project_tasks_list)' },
         subject_id: { type: 'string', description: 'Subject UUID' },
-        invoiceable: { type: 'boolean', description: 'Is this billable? (default: true)' },
+        invoiceable: { type: 'boolean', description: 'Is this billable? (default: true; only applied when linked to a billable subject)' },
       },
       required: ['started_at'],
     },
   },
   {
     name: 'teamleader_timetracking_update',
-    description: 'Update an existing time tracking entry.',
+    description: 'Update an existing time tracking entry. Note: the API does not accept nextgenTask as subject here — to relink an entry to a new-project task, delete and re-add it. invoiceable only takes effect when the entry is linked to a billable subject.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -992,9 +992,9 @@ const TOOLS = [
         duration: { type: 'number', description: 'Duration in seconds' },
         description: { type: 'string', description: 'Work description' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Link to subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Link to subject type (todo = legacy project task)' },
         subject_id: { type: 'string', description: 'Subject UUID' },
-        invoiceable: { type: 'boolean', description: 'Is this billable?' },
+        invoiceable: { type: 'boolean', description: 'Is this billable? (only applied when linked to a billable subject)' },
       },
       required: ['id'],
     },
@@ -1030,7 +1030,7 @@ const TOOLS = [
       properties: {
         work_type_id: { type: 'string', description: 'Work type UUID' },
         description: { type: 'string', description: 'Timer description' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type to link to' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type to link to' },
         subject_id: { type: 'string', description: 'Subject UUID to link to' },
         invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
       },
@@ -1045,7 +1045,7 @@ const TOOLS = [
         id: { type: 'string', description: 'Timer UUID (required)' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
         description: { type: 'string', description: 'Timer description' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
         invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
         started_at: { type: 'string', description: 'Override start time (ISO 8601)' },
@@ -2309,7 +2309,7 @@ export function createServer(
           const { subject_type, subject_id, sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
           const filter: timetracking.TimeTrackingListFilter = { ...rest };
           if (subject_type && subject_id) {
-            filter.subject = { type: subject_type as 'milestone' | 'ticket' | 'nextgenTask', id: subject_id as string };
+            filter.subject = { type: subject_type as timetracking.SubjectType, id: subject_id as string };
           }
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
           const sort = sort_by ? [{ field: sort_by as 'started_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
@@ -2325,13 +2325,17 @@ export function createServer(
           const { subject_type, subject_id, ...rest } = args as Record<string, unknown>;
           const input: timetracking.TimeTrackingAddInput = { ...rest as Omit<timetracking.TimeTrackingAddInput, 'subject'> };
           if (subject_type && subject_id) {
-            input.subject = { type: subject_type as 'milestone' | 'ticket' | 'nextgenTask', id: subject_id as string };
+            input.subject = { type: subject_type as timetracking.AddSubjectType, id: subject_id as string };
           }
           const result = await timetracking.addTimeTracking(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_timetracking_update': {
-          const input = args as timetracking.TimeTrackingUpdateInput;
+          const { subject_type, subject_id, ...rest } = args as Record<string, unknown>;
+          const input: timetracking.TimeTrackingUpdateInput = { ...rest as timetracking.TimeTrackingUpdateInput };
+          if (subject_type && subject_id) {
+            input.subject = { type: subject_type as timetracking.SubjectType, id: subject_id as string };
+          }
           await timetracking.updateTimeTracking(client, input);
           return { content: [{ type: 'text', text: 'Time tracking updated successfully' }] };
         }
@@ -2352,7 +2356,7 @@ export function createServer(
           const { work_type_id, description, subject_type, subject_id, invoiceable } = args as {
             work_type_id?: string;
             description?: string;
-            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_type?: timetracking.SubjectType;
             subject_id?: string;
             invoiceable?: boolean;
           };
@@ -2365,7 +2369,7 @@ export function createServer(
             id: string;
             work_type_id?: string;
             description?: string;
-            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_type?: timetracking.SubjectType;
             subject_id?: string;
             invoiceable?: boolean;
             started_at?: string;

@@ -384,6 +384,18 @@ describe('Time Tracking Tools', () => {
         expect(result.invoiceable).toBe(true);
       });
 
+      it.each(['company', 'contact', 'event', 'milestone', 'nextgenTask', 'ticket', 'todo'] as const)(
+        'should accept subject type %s',
+        (type) => {
+          const result = TimeTrackingAddSchema.parse({
+            started_at: '2026-01-31T09:00:00+01:00',
+            ended_at: '2026-01-31T12:00:00+01:00',
+            subject: { type, id: 'bd48d4a3-b9dc-4eac-8071-5889c9f21e5b' },
+          });
+          expect(result.subject?.type).toBe(type);
+        }
+      );
+
       it('should accept duration as positive integer', () => {
         const result = TimeTrackingAddSchema.parse({
           started_at: '2026-01-31T09:00:00+01:00',
@@ -422,6 +434,24 @@ describe('Time Tracking Tools', () => {
 
       it('should reject invalid UUID for ID', () => {
         expect(() => TimeTrackingUpdateSchema.parse({ id: 'invalid' })).toThrow();
+      });
+
+      it.each(['company', 'contact', 'event', 'todo', 'milestone', 'ticket'] as const)(
+        'should accept subject type %s',
+        (type) => {
+          const result = TimeTrackingUpdateSchema.parse({
+            id: 'fd48d4a3-b9dc-4eac-8071-5889c9f21e5d',
+            subject: { type, id: 'bd48d4a3-b9dc-4eac-8071-5889c9f21e5b' },
+          });
+          expect(result.subject?.type).toBe(type);
+        }
+      );
+
+      it('should reject nextgenTask as subject type (API only allows it on add)', () => {
+        expect(() => TimeTrackingUpdateSchema.parse({
+          id: 'fd48d4a3-b9dc-4eac-8071-5889c9f21e5d',
+          subject: { type: 'nextgenTask', id: 'bd48d4a3-b9dc-4eac-8071-5889c9f21e5b' },
+        })).toThrow();
       });
     });
   });
