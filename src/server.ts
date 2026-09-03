@@ -41,7 +41,7 @@ import * as files from './tools/files.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
 // Tool definitions
-const TOOLS = [
+export const TOOLS = [
   // ============================================================================
   // CALENDAR TOOLS
   // ============================================================================
@@ -1819,20 +1819,28 @@ type TokenRefreshCallback = () => Promise<string>;
  *     - 'migrate-only' — tools/list shrinks to a single `teamleader_migrate`
  * - `migrateUrl`: surfaced in deprecation error messages so the LLM can
  *   relay it to the user.
+ * - `deprecationDates`: optional ISO dates (YYYY-MM-DD) for the readonly and
+ *   shutdown milestones. Only used to phrase the messages — the active phase
+ *   is always driven by `deprecationPhase`. Omit them and the messages simply
+ *   drop the date, so a shifted planning can never leak a stale one.
  */
 export interface ScopeContext {
   scopes?: readonly string[];
   toolAllowlist?: readonly string[] | null;
   deprecationPhase?: 'none' | 'readonly' | 'migrate-only';
   migrateUrl?: string;
+  deprecationDates?: { readonly?: string; shutdown?: string };
 }
 
-const MIGRATE_TOOL = {
-  name: 'teamleader_migrate',
-  description:
-    'This Teamleader MCP endpoint has been deprecated as of 2026-07-01. Migrate to OAuth to keep using the server: call this tool or visit the migration URL.',
-  inputSchema: { type: 'object', properties: {} },
-};
+function buildMigrateTool(shutdownDate?: string) {
+  const when = shutdownDate ? ` as of ${shutdownDate}` : '';
+  return {
+    name: 'teamleader_migrate',
+    description:
+      `This Teamleader MCP endpoint has been deprecated${when}. Migrate to OAuth to keep using the server: call this tool or visit the migration URL.`,
+    inputSchema: { type: 'object', properties: {} },
+  };
+}
 
 export function createServer(
   client: TeamleaderClient,
@@ -1882,13 +1890,14 @@ export function createServer(
     }
   }
 
-  const migrateUrl = context.migrateUrl ?? 'https://teamleadmcp.weichie.app/migrate';
+  const appUrl = process.env.APP_URL ?? 'https://teamleadermcp.weichie.app';
+  const migrateUrl = context.migrateUrl ?? `${appUrl}/migrate`;
 
   // List available tools — filtered by scopes / allowlist / deprecation phase.
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     // Hard deprecation: only the migrate helper is exposed.
     if (context.deprecationPhase === 'migrate-only') {
-      return { tools: [MIGRATE_TOOL] };
+      return { tools: [buildMigrateTool(context.deprecationDates?.shutdown)] };
     }
 
     let tools = TOOLS as Array<{ name: string; description: string; inputSchema: unknown }>;
@@ -1941,7 +1950,7 @@ export function createServer(
         content: [
           {
             type: 'text',
-            text: `Write access on this legacy MCP endpoint was disabled on 2026-06-01. Migrate to OAuth at ${migrateUrl} to keep write access. Read tools still work on this connection.`,
+            text: `Write access on this legacy MCP endpoint is disabled${context.deprecationDates?.readonly ? ` since ${context.deprecationDates.readonly}` : ''}. Migrate to OAuth at ${migrateUrl} to keep write access. Read tools still work on this connection.`,
           },
         ],
         isError: true,

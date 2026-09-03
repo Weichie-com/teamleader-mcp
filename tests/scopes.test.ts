@@ -1,17 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { filterToolsByScopes, permits, toolMode, TOOL_SCOPES } from '../src/scopes.js';
+import { TOOLS } from '../src/server.js';
 
 describe('scope registry', () => {
-  it('tags all known tools', () => {
-    // sanity: keep tabs on the size so renames/deletes show up in diffs
-    const count = Object.keys(TOOL_SCOPES).length;
-    expect(count).toBeGreaterThan(100);
+  it('tags every tool exposed by the server', () => {
+    // An untagged tool is denied by permits(), so it silently disappears from
+    // tools/list for every OAuth client. Adding a tool means adding a tag.
+    expect(TOOLS.length).toBeGreaterThan(100); // guard against a vacuous pass
+    const untagged = TOOLS.map((t) => t.name).filter((name) => !(name in TOOL_SCOPES));
+    expect(untagged).toEqual([]);
   });
 
   it('treats every tool as either read or write', () => {
     for (const [name, tag] of Object.entries(TOOL_SCOPES)) {
       expect(['read', 'write']).toContain(tag.mode);
-      expect(['crm', 'billing', 'time', 'projects', 'notes_calls', 'custom_fields', 'admin', 'meta']).toContain(tag.group);
+      expect(['crm', 'billing', 'time', 'projects', 'notes_calls', 'custom_fields', 'files', 'admin', 'meta']).toContain(tag.group);
     }
   });
 });

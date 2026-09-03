@@ -22,6 +22,19 @@ import { TeamleaderClient } from './client/teamleader.js';
 // =============================================================================
 
 const APP_KEY = process.env.APP_KEY ?? '';
+
+// Public base URL of the Laravel app. Every user-facing link the MCP server
+// hands back (billing, migration) is derived from this one value so a wrong
+// or missing env can never point customers at a domain that does not exist.
+const APP_BASE_URL = (process.env.APP_URL ?? 'https://teamleadermcp.weichie.app').replace(/\/$/, '');
+const MIGRATE_URL = process.env.MCP_MIGRATE_URL ?? `${APP_BASE_URL}/migrate`;
+
+// Dates used only to phrase the legacy-endpoint deprecation messages. Unset =
+// the messages omit the date; the active phase comes from UUID_DEPRECATION_PHASE.
+const DEPRECATION_DATES = {
+  readonly: process.env.UUID_READONLY_DATE || undefined,
+  shutdown: process.env.UUID_SHUTDOWN_DATE || undefined,
+};
 const DB_HOST = process.env.DB_HOST ?? '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT ?? '3306', 10);
 const DB_DATABASE = process.env.DB_DATABASE ?? 'teamleader_mcp';
@@ -625,10 +638,10 @@ async function createApp(): Promise<express.Application> {
       // without a deploy.
       const deprecationPhase =
         (process.env.UUID_DEPRECATION_PHASE as 'none' | 'readonly' | 'migrate-only' | undefined) ?? 'none';
-      const migrateUrl = process.env.MCP_MIGRATE_URL ?? 'https://teamleadmcp.weichie.app/migrate';
       const server = createServer(client, refreshCallback, {
         deprecationPhase,
-        migrateUrl,
+        migrateUrl: MIGRATE_URL,
+        deprecationDates: DEPRECATION_DATES,
       });
 
       // Create transport
@@ -845,7 +858,7 @@ async function createApp(): Promise<express.Application> {
     const planLimit = tenant.plan in PLAN_LIMITS ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial;
     if (isToolsCall(req.body) && planLimit !== null && tenant.calls_this_month >= planLimit) {
       const requestId = (req.body as Record<string, unknown>).id ?? null;
-      const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadmcp.weichie.app'}/billing/upgrade`;
+      const upgradeUrl = `${APP_BASE_URL}/billing/upgrade`;
       res.status(200).json({
         jsonrpc: '2.0',
         id: requestId,
@@ -921,7 +934,7 @@ async function createApp(): Promise<express.Application> {
         toolAllowlist,
         // OAuth endpoint is not deprecated — only UUID is.
         deprecationPhase: 'none',
-        migrateUrl: process.env.MCP_MIGRATE_URL ?? 'https://teamleadmcp.weichie.app/migrate',
+        migrateUrl: MIGRATE_URL,
       });
 
       const transport = new StreamableHTTPServerTransport({

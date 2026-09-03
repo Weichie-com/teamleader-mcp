@@ -2,7 +2,7 @@
  * Scope registry — maps each MCP tool name to {group, mode}.
  *
  * Groups mirror config/mcp_oauth.php in the parent Laravel app:
- *   crm | billing | time | projects | notes_calls | custom_fields | admin
+ *   crm | billing | time | projects | notes_calls | custom_fields | files | admin
  *
  * Modes: 'read' (list / info / search) vs 'write' (create / update / delete /
  * tag / move / win / lose / book / send / register-payment / complete / etc).
@@ -17,6 +17,7 @@ export type ToolGroup =
   | 'projects'
   | 'notes_calls'
   | 'custom_fields'
+  | 'files'
   | 'admin'
   | 'meta'; // tools always available regardless of scopes (e.g. migration helper)
 
@@ -55,6 +56,7 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_deal_win: { group: 'crm', mode: 'write' },
   teamleader_deal_lose: { group: 'crm', mode: 'write' },
   teamleader_deal_phases_list: { group: 'crm', mode: 'read' },
+  teamleader_deal_pipelines_list: { group: 'crm', mode: 'read' },
   teamleader_deal_lost_reasons_list: { group: 'crm', mode: 'read' },
   teamleader_tags_list: { group: 'crm', mode: 'read' },
 
@@ -148,6 +150,13 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_custom_field_info: { group: 'custom_fields', mode: 'read' },
   teamleader_custom_field_create: { group: 'custom_fields', mode: 'write' },
 
+  // Files — attachments across companies, contacts, deals, invoices,
+  // credit notes, products, projects and tickets. Own group: a token scoped
+  // to CRM alone should not be able to pull invoice attachments.
+  teamleader_files_list: { group: 'files', mode: 'read' },
+  teamleader_file_info: { group: 'files', mode: 'read' },
+  teamleader_file_download: { group: 'files', mode: 'read' },
+
   // Admin / org
   teamleader_users_list: { group: 'admin', mode: 'read' },
   teamleader_user_info: { group: 'admin', mode: 'read' },
@@ -197,8 +206,8 @@ export function filterToolsByScopes<T extends { name: string }>(
 
 /**
  * Mode lookup, for the legacy UUID readonly phase: returns 'write' for any
- * tool that mutates Teamleader, so the HTTP server can refuse write calls
- * on legacy endpoints between 2026-06-01 and 2026-07-01.
+ * tool that mutates Teamleader, so the HTTP server can refuse write calls on
+ * legacy endpoints while UUID_DEPRECATION_PHASE is 'readonly'.
  */
 export function toolMode(toolName: string): ToolMode | undefined {
   return TOOL_SCOPES[toolName]?.mode;
