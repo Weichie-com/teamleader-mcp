@@ -48,6 +48,8 @@ describe('TeamleaderClient', () => {
       
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
+        // request() reads the body as text so a 204 with no body stays parseable
+        text: () => Promise.resolve(JSON.stringify(mockResponse)),
         json: () => Promise.resolve(mockResponse),
         headers: new Map([
           ['X-RateLimit-Limit', '200'],
@@ -79,12 +81,12 @@ describe('TeamleaderClient', () => {
     });
 
     it('should handle API errors', async () => {
+      const errorBody = { errors: [{ title: 'Bad Request', detail: 'Invalid parameter' }] };
       const mockFetch = vi.fn().mockResolvedValue({
         ok: false,
         status: 400,
-        json: () => Promise.resolve({
-          errors: [{ title: 'Bad Request', detail: 'Invalid parameter' }],
-        }),
+        text: () => Promise.resolve(JSON.stringify(errorBody)),
+        json: () => Promise.resolve(errorBody),
         headers: new Map(),
       });
 
@@ -105,6 +107,7 @@ describe('TeamleaderClient', () => {
 
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
+        text: () => Promise.resolve(JSON.stringify({ data: {} })),
         json: () => Promise.resolve({ data: {} }),
         headers: {
           get: (key: string) => headers.get(key) || null,

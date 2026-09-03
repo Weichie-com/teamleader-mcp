@@ -57,7 +57,7 @@ describe('Custom Fields Tools', () => {
 
   describe('teamleader_custom_field_info', () => {
     it('should get custom field by id', async () => {
-      const result = await getCustomFieldInfo(client, 'cf-uuid-1');
+      const result = await getCustomFieldInfo(client, '5c1f9d2a-8e4b-4f36-91a7-6b0c8d2e4f13');
       expect(result.data.id).toBe('cf-uuid-1');
       expect(result.data.label).toBe('Preferred Language');
       expect(result.data.required).toBe(false);
