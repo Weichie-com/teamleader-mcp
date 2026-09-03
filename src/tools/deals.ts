@@ -10,6 +10,8 @@
  * - POST deals.win - Mark deal as won
  * - POST deals.lose - Mark deal as lost
  * - POST deals.delete - Delete a deal
+ * - POST dealPhases.list - List deal phases
+ * - POST dealPipelines.list - List deal pipelines
  */
 
 import { z } from 'zod';
@@ -349,6 +351,36 @@ export async function listDealPhases(
   }
   
   return client.request('dealPhases.list', body);
+}
+
+/**
+ * List deal pipelines
+ */
+export async function listDealPipelines(
+  client: TeamleaderClient,
+  filter?: { ids?: string[] },
+  page?: { size?: number; number?: number }
+): Promise<ApiResponse<Array<{
+  id: string;
+  name: string;
+  status?: 'open' | 'archived';
+  phases?: Array<{ type: 'dealPhase'; id: string }>;
+  created_at?: string;
+}>>> {
+  const body: Record<string, unknown> = {};
+
+  if (filter) {
+    body.filter = filter;
+  }
+
+  if (page) {
+    body.page = {
+      size: page.size || 20,
+      number: page.number || 1,
+    };
+  }
+
+  return client.request('dealPipelines.list', body);
 }
 
 /**

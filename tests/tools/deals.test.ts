@@ -13,12 +13,13 @@ import {
   loseDeal,
   deleteDeal,
   listDealPhases,
+  listDealPipelines,
   listLostReasons,
   DealsListFilterSchema,
   DealCreateSchema,
   DealUpdateSchema,
 } from '../../src/tools/deals.js';
-import { mockDeals, mockDealPhases, mockLostReasons, createMockFetch } from '../mocks/teamleader.js';
+import { mockDeals, mockDealPhases, mockDealPipelines, mockLostReasons, createMockFetch } from '../mocks/teamleader.js';
 import type { TeamleaderClient } from '../../src/client/teamleader.js';
 
 // Mock client factory
@@ -310,6 +311,31 @@ describe('Deals Tools', () => {
       });
 
       const result = await listDealPhases(client, { deal_pipeline_id: 'pipeline-uuid-1' });
+
+      expect(result.data).toBeDefined();
+    });
+  });
+
+  describe('listDealPipelines', () => {
+    it('should list deal pipelines with their names', async () => {
+      const client = createMockClient({
+        'dealPipelines.list': mockDealPipelines.list,
+      });
+
+      const result = await listDealPipelines(client);
+
+      expect(result.data).toHaveLength(2);
+      expect(result.data[0].name).toBe('Sales Pipeline');
+      expect(result.data[1].id).toBe('pipeline-uuid-2');
+      expect(result.meta?.default).toBe('pipeline-uuid-1');
+    });
+
+    it('should list deal pipelines filtered by ids', async () => {
+      const client = createMockClient({
+        'dealPipelines.list': mockDealPipelines.list,
+      });
+
+      const result = await listDealPipelines(client, { ids: ['pipeline-uuid-2'] }, { size: 1, number: 1 });
 
       expect(result.data).toBeDefined();
     });

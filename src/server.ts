@@ -483,11 +483,23 @@ const TOOLS = [
   },
   {
     name: 'teamleader_deal_phases_list',
-    description: 'List all deal phases/pipeline stages from Teamleader Focus.',
+    description: 'List all deal phases/pipeline stages from Teamleader Focus. Phase names are NOT unique across pipelines: the same name (e.g. "Nieuw", "Gefinaliseerd") can exist in several pipelines with different UUIDs. Use teamleader_deal_pipelines_list to resolve which pipeline a phase belongs to.',
     inputSchema: {
       type: 'object',
       properties: {
         deal_pipeline_id: { type: 'string', description: 'Filter by pipeline UUID' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_deal_pipelines_list',
+    description: 'List all deal pipelines from Teamleader Focus, resolving the pipeline UUID returned on a deal (deal.pipeline.id) to a readable name. IMPORTANT: phase names are NOT unique across pipelines - the same phase name (e.g. "Nieuw", "Offerte verzonden", "HOLD", "Gefinaliseerd", "Geweigerd") exists in multiple pipelines with different UUIDs. Always filter or group reporting on pipeline.id, never on phase name, otherwise numbers silently mix an archived pipeline with an active one. Each pipeline also lists its own phase UUIDs, and meta.default holds the UUID of the default pipeline.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by pipeline UUIDs' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -2030,6 +2042,13 @@ export function createServer(
           const { deal_pipeline_id } = args as { deal_pipeline_id?: string };
           const filter = deal_pipeline_id ? { deal_pipeline_id } : undefined;
           const result = await deals.listDealPhases(client, filter);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_deal_pipelines_list': {
+          const { ids, page_size, page_number } = args as { ids?: string[]; page_size?: number; page_number?: number };
+          const filter = ids ? { ids } : undefined;
+          const page = (page_size || page_number) ? { size: page_size, number: page_number } : undefined;
+          const result = await deals.listDealPipelines(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_deal_lost_reasons_list': {
