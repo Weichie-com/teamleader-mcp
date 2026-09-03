@@ -1284,6 +1284,35 @@ export const mockDealPhases = {
   },
 };
 
+export const mockDealPipelines = {
+  list: {
+    data: [
+      {
+        id: 'pipeline-uuid-1',
+        name: 'Sales Pipeline',
+        status: 'open',
+        phases: [
+          { type: 'dealPhase', id: 'phase-uuid-1' },
+          { type: 'dealPhase', id: 'phase-uuid-2' },
+        ],
+        created_at: '2023-08-30T11:54:16+00:00',
+      },
+      {
+        id: 'pipeline-uuid-2',
+        name: 'Archive Pipeline',
+        status: 'open',
+        phases: [
+          { type: 'dealPhase', id: 'phase-uuid-3' },
+        ],
+        created_at: '2026-08-27T11:46:47+00:00',
+      },
+    ],
+    meta: {
+      default: 'pipeline-uuid-1',
+    },
+  },
+};
+
 export const mockLostReasons = {
   list: {
     data: [

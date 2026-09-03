@@ -37,6 +37,7 @@ import * as calls from './tools/calls.js';
 import * as tags from './tools/tags.js';
 import * as customFields from './tools/custom-fields.js';
 import * as tasks from './tools/tasks.js';
+import * as files from './tools/files.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
 // Tool definitions
@@ -483,11 +484,23 @@ const TOOLS = [
   },
   {
     name: 'teamleader_deal_phases_list',
-    description: 'List all deal phases/pipeline stages from Teamleader Focus.',
+    description: 'List all deal phases/pipeline stages from Teamleader Focus. Phase names are NOT unique across pipelines: the same name (e.g. "Nieuw", "Gefinaliseerd") can exist in several pipelines with different UUIDs. Use teamleader_deal_pipelines_list to resolve which pipeline a phase belongs to.',
     inputSchema: {
       type: 'object',
       properties: {
         deal_pipeline_id: { type: 'string', description: 'Filter by pipeline UUID' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_deal_pipelines_list',
+    description: 'List all deal pipelines from Teamleader Focus, resolving the pipeline UUID returned on a deal (deal.pipeline.id) to a readable name. IMPORTANT: phase names are NOT unique across pipelines - the same phase name (e.g. "Nieuw", "Offerte verzonden", "HOLD", "Gefinaliseerd", "Geweigerd") exists in multiple pipelines with different UUIDs. Always filter or group reporting on pipeline.id, never on phase name, otherwise numbers silently mix an archived pipeline with an active one. Each pipeline also lists its own phase UUIDs, and meta.default holds the UUID of the default pipeline.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by pipeline UUIDs' },
+        page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
       },
     },
   },
@@ -940,7 +953,7 @@ const TOOLS = [
         user_id: { type: 'string', description: 'Filter by user UUID' },
         started_after: { type: 'string', description: 'Filter by start date (ISO 8601)' },
         started_before: { type: 'string', description: 'Filter by start date (ISO 8601)' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
         sort_by: { type: 'string', enum: ['started_at'], description: 'Sort field' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
@@ -962,7 +975,7 @@ const TOOLS = [
   },
   {
     name: 'teamleader_timetracking_add',
-    description: 'Add a new time tracking entry in Teamleader Focus.',
+    description: 'Add a new time tracking entry in Teamleader Focus. To link the entry to a project, use a subject: legacy projects use milestone/todo/event, new (nextgen) projects use nextgenTask. Note: invoiceable only takes effect when the entry is linked to a billable subject; without a subject Teamleader stores the entry as non-billable.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -973,16 +986,16 @@ const TOOLS = [
         work_type_id: { type: 'string', description: 'Work type UUID' },
         user_id: { type: 'string', description: 'User UUID (defaults to authenticated user)' },
         started_on: { type: 'string', description: 'Date (YYYY-MM-DD) — used with duration instead of started_at' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Link to subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'milestone', 'nextgenTask', 'ticket', 'todo'], description: 'Link to subject type. Use todo for legacy project tasks, nextgenTask for new-project task UUIDs (from teamleader_project_tasks_list)' },
         subject_id: { type: 'string', description: 'Subject UUID' },
-        invoiceable: { type: 'boolean', description: 'Is this billable? (default: true)' },
+        invoiceable: { type: 'boolean', description: 'Is this billable? (default: true; only applied when linked to a billable subject)' },
       },
       required: ['started_at'],
     },
   },
   {
     name: 'teamleader_timetracking_update',
-    description: 'Update an existing time tracking entry.',
+    description: 'Update an existing time tracking entry. Note: the API does not accept nextgenTask as subject here — to relink an entry to a new-project task, delete and re-add it. invoiceable only takes effect when the entry is linked to a billable subject.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -992,9 +1005,9 @@ const TOOLS = [
         duration: { type: 'number', description: 'Duration in seconds' },
         description: { type: 'string', description: 'Work description' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Link to subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Link to subject type (todo = legacy project task)' },
         subject_id: { type: 'string', description: 'Subject UUID' },
-        invoiceable: { type: 'boolean', description: 'Is this billable?' },
+        invoiceable: { type: 'boolean', description: 'Is this billable? (only applied when linked to a billable subject)' },
       },
       required: ['id'],
     },
@@ -1030,7 +1043,7 @@ const TOOLS = [
       properties: {
         work_type_id: { type: 'string', description: 'Work type UUID' },
         description: { type: 'string', description: 'Timer description' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type to link to' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type to link to' },
         subject_id: { type: 'string', description: 'Subject UUID to link to' },
         invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
       },
@@ -1045,7 +1058,7 @@ const TOOLS = [
         id: { type: 'string', description: 'Timer UUID (required)' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
         description: { type: 'string', description: 'Timer description' },
-        subject_type: { type: 'string', enum: ['milestone', 'ticket', 'nextgenTask'], description: 'Subject type' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
         invoiceable: { type: 'boolean', description: 'Whether the time is invoiceable' },
         started_at: { type: 'string', description: 'Override start time (ISO 8601)' },
@@ -1313,14 +1326,16 @@ const TOOLS = [
         payment_term: { type: 'object', description: 'Payment term: {type: cash|end_of_month|after_invoice_date, days?} (required)' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items grouped by section (required)' },
         starts_on: { type: 'string', description: 'Start date YYYY-MM-DD (required)' },
-        repeat_after: { type: 'object', description: 'Repeat interval: {amount, unit: day|week|month|year} (required)' },
+        billing_cycle: { type: 'object', description: 'Billing cycle (required by Teamleader): {periodicity: {unit: week|month|year, period: number}, days_in_advance: 0|7|14|21|28}. Allowed period per unit — week: 1/2/4, month: 1/2/3/4/6, year: 1/2/3. If omitted, derived from repeat_after.' },
+        repeat_after: { type: 'object', description: 'Legacy repeat interval: {amount, unit: week|month|year}. Used to derive billing_cycle when billing_cycle is not given (daily not supported).' },
+        invoice_generation: { type: 'object', description: 'Invoice generation: {action: draft|book|book_and_send, sending_methods?, payment_method?}. Defaults to {action: "draft"}.' },
         currency: { type: 'object', description: 'Currency: {code, exchange_rate?}' },
         note: { type: 'string', description: 'Note' },
         next_renewal_date: { type: 'string', description: 'Next renewal date YYYY-MM-DD' },
         send_automatically: { type: 'boolean', description: 'Auto-send invoices' },
         document_template_id: { type: 'string', description: 'Document template UUID' },
       },
-      required: ['title', 'invoicee', 'department_id', 'payment_term', 'grouped_lines', 'starts_on', 'repeat_after'],
+      required: ['title', 'invoicee', 'department_id', 'payment_term', 'grouped_lines', 'starts_on'],
     },
   },
   {
@@ -1335,7 +1350,9 @@ const TOOLS = [
         department_id: { type: 'string', description: 'Department UUID' },
         payment_term: { type: 'object', description: 'Payment term' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items' },
-        repeat_after: { type: 'object', description: 'Repeat interval' },
+        billing_cycle: { type: 'object', description: 'Billing cycle: {periodicity: {unit: week|month|year, period}, days_in_advance: 0|7|14|21|28}. Can only be changed before invoices exist.' },
+        repeat_after: { type: 'object', description: 'Legacy repeat interval; derives billing_cycle when billing_cycle is not given.' },
+        invoice_generation: { type: 'object', description: 'Invoice generation: {action: draft|book|book_and_send, ...}.' },
         currency: { type: 'object', description: 'Currency' },
         note: { type: 'string', description: 'Note' },
         next_renewal_date: { type: 'string', description: 'Next renewal date' },
@@ -1446,6 +1463,46 @@ const TOOLS = [
         reminder_at: { type: 'string', description: 'Reminder datetime, or null to remove' },
       },
       required: ['id', 'content'],
+    },
+  },
+
+  // ============================================================================
+  // FILES TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_files_list',
+    description: 'List files attached to a company, contact, deal, invoice, credit note, product, project, or ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['company', 'contact', 'deal', 'invoice', 'creditNote', 'product', 'project', 'nextgenProject', 'ticket'], description: 'Subject type (required)' },
+        subject_id: { type: 'string', description: 'Subject UUID (required)' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+      required: ['subject_type', 'subject_id'],
+    },
+  },
+  {
+    name: 'teamleader_file_info',
+    description: 'Get metadata for a single file (name, mime type, size, folder, uploader).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'File UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_file_download',
+    description: 'Request a temporary download URL for a file. The returned location is short-lived (see expires_at).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'File UUID (required)' },
+      },
+      required: ['id'],
     },
   },
 
@@ -2094,6 +2151,13 @@ export function createServer(
           const result = await deals.listDealPhases(client, filter);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
+        case 'teamleader_deal_pipelines_list': {
+          const { ids, page_size, page_number } = args as { ids?: string[]; page_size?: number; page_number?: number };
+          const filter = ids ? { ids } : undefined;
+          const page = (page_size || page_number) ? { size: page_size, number: page_number } : undefined;
+          const result = await deals.listDealPipelines(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
         case 'teamleader_deal_lost_reasons_list': {
           const result = await deals.listLostReasons(client);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
@@ -2371,7 +2435,7 @@ export function createServer(
           const { subject_type, subject_id, sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
           const filter: timetracking.TimeTrackingListFilter = { ...rest };
           if (subject_type && subject_id) {
-            filter.subject = { type: subject_type as 'milestone' | 'ticket' | 'nextgenTask', id: subject_id as string };
+            filter.subject = { type: subject_type as timetracking.SubjectType, id: subject_id as string };
           }
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
           const sort = sort_by ? [{ field: sort_by as 'started_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
@@ -2387,13 +2451,17 @@ export function createServer(
           const { subject_type, subject_id, ...rest } = args as Record<string, unknown>;
           const input: timetracking.TimeTrackingAddInput = { ...rest as Omit<timetracking.TimeTrackingAddInput, 'subject'> };
           if (subject_type && subject_id) {
-            input.subject = { type: subject_type as 'milestone' | 'ticket' | 'nextgenTask', id: subject_id as string };
+            input.subject = { type: subject_type as timetracking.AddSubjectType, id: subject_id as string };
           }
           const result = await timetracking.addTimeTracking(client, input);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_timetracking_update': {
-          const input = args as timetracking.TimeTrackingUpdateInput;
+          const { subject_type, subject_id, ...rest } = args as Record<string, unknown>;
+          const input: timetracking.TimeTrackingUpdateInput = { ...rest as timetracking.TimeTrackingUpdateInput };
+          if (subject_type && subject_id) {
+            input.subject = { type: subject_type as timetracking.SubjectType, id: subject_id as string };
+          }
           await timetracking.updateTimeTracking(client, input);
           return { content: [{ type: 'text', text: 'Time tracking updated successfully' }] };
         }
@@ -2414,7 +2482,7 @@ export function createServer(
           const { work_type_id, description, subject_type, subject_id, invoiceable } = args as {
             work_type_id?: string;
             description?: string;
-            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_type?: timetracking.SubjectType;
             subject_id?: string;
             invoiceable?: boolean;
           };
@@ -2427,7 +2495,7 @@ export function createServer(
             id: string;
             work_type_id?: string;
             description?: string;
-            subject_type?: 'milestone' | 'ticket' | 'nextgenTask';
+            subject_type?: timetracking.SubjectType;
             subject_id?: string;
             invoiceable?: boolean;
             started_at?: string;
@@ -2612,6 +2680,32 @@ export function createServer(
           const input = args as notes.NoteUpdateInput;
           await notes.updateNote(client, input);
           return { content: [{ type: 'text', text: 'Note updated successfully' }] };
+        }
+
+        // =====================================================================
+        // FILES TOOLS
+        // =====================================================================
+        case 'teamleader_files_list': {
+          const { subject_type, subject_id, page_size, page_number } = args as {
+            subject_type: files.FilesListFilter['subject']['type'];
+            subject_id: string;
+            page_size?: number;
+            page_number?: number;
+          };
+          const filter = { subject: { type: subject_type, id: subject_id } };
+          const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
+          const result = await files.listFiles(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_file_info': {
+          const { id } = args as { id: string };
+          const result = await files.fileInfo(client, { id });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_file_download': {
+          const { id } = args as { id: string };
+          const result = await files.downloadFile(client, { id });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 
         // =====================================================================

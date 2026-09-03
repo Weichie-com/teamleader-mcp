@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-09-03
+
+### Added
+
+- `teamleader_deal_pipelines_list` — resolves the `pipeline.id` UUID
+  returned on a deal to a readable pipeline name via
+  `dealPipelines.list`. Supports an optional `ids` filter and
+  pagination. The response also carries each pipeline's own phase
+  UUIDs and a `meta.default` pointing at the default pipeline, so a
+  phase can be mapped back to its pipeline in a single call.
+
+### Changed
+
+- `teamleader_deal_pipelines_list` and `teamleader_deal_phases_list`
+  descriptions now warn that phase names are not unique across
+  pipelines, and that reporting must filter on `pipeline.id` rather
+  than on a phase name.
+
 ## [1.5.0] - 2026-05-04
 
 ### Fixed

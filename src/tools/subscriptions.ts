@@ -68,6 +68,46 @@ const RepeatAfterSchema = z.object({
   unit: z.enum(['day', 'week', 'month', 'year']),
 });
 
+// Teamleader replaced the legacy `repeat_after` with a required `billing_cycle`
+// on subscriptions.create/update. Periodicity is a "one of" — the allowed
+// `period` values depend on the `unit`.
+const PeriodicitySchema = z.discriminatedUnion('unit', [
+  z.object({ unit: z.literal('week'), period: z.union([z.literal(1), z.literal(2), z.literal(4)]) }),
+  z.object({ unit: z.literal('month'), period: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(6)]) }),
+  z.object({ unit: z.literal('year'), period: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
+]);
+
+const BillingCycleSchema = z.object({
+  periodicity: PeriodicitySchema,
+  days_in_advance: z.union([z.literal(0), z.literal(7), z.literal(14), z.literal(21), z.literal(28)]).default(0),
+});
+
+const InvoiceGenerationSchema = z.object({
+  action: z.enum(['draft', 'book', 'book_and_send']),
+  sending_methods: z.array(z.object({
+    method: z.enum(['email', 'postal_service']),
+  })).optional(),
+  payment_method: z.literal('direct_debit').optional(),
+});
+
+/**
+ * Build a billing_cycle from the legacy repeat_after value. Teamleader's
+ * periodicity only supports week/month/year, so a daily repeat cannot be
+ * mapped and the caller must supply billing_cycle directly.
+ */
+function deriveBillingCycle(
+  repeatAfter: z.infer<typeof RepeatAfterSchema> | undefined
+): z.infer<typeof BillingCycleSchema> | undefined {
+  if (!repeatAfter) return undefined;
+  if (repeatAfter.unit === 'day') {
+    throw new Error(
+      "Teamleader subscriptions don't support a daily billing cycle; provide billing_cycle with unit week, month or year."
+    );
+  }
+  const periodicity = PeriodicitySchema.parse({ unit: repeatAfter.unit, period: repeatAfter.amount });
+  return { periodicity, days_in_advance: 0 };
+}
+
 // Filter schemas
 export const SubscriptionsListFilterSchema = z.object({
   ids: z.array(z.string().uuid()).optional(),
@@ -90,7 +130,9 @@ export const SubscriptionCreateSchema = z.object({
   grouped_lines: z.array(GroupedLinesSchema),
   note: z.string().optional(),
   starts_on: z.string().describe('Start date (YYYY-MM-DD)'),
-  repeat_after: RepeatAfterSchema,
+  billing_cycle: BillingCycleSchema.optional().describe('Billing cycle: { periodicity: { unit, period }, days_in_advance }. Required by the Teamleader API; if omitted it is derived from repeat_after.'),
+  repeat_after: RepeatAfterSchema.optional().describe('Legacy repeat interval; used to derive billing_cycle when billing_cycle is not given.'),
+  invoice_generation: InvoiceGenerationSchema.optional().describe('How invoices are generated: { action: draft|book|book_and_send }. Defaults to { action: "draft" }.'),
   next_renewal_date: z.string().optional().describe('Next renewal date (YYYY-MM-DD)'),
   send_automatically: z.boolean().optional(),
   document_template_id: z.string().uuid().optional(),
@@ -108,7 +150,9 @@ export const SubscriptionUpdateSchema = z.object({
   }).optional(),
   grouped_lines: z.array(GroupedLinesSchema).optional(),
   note: z.string().optional(),
-  repeat_after: RepeatAfterSchema.optional(),
+  billing_cycle: BillingCycleSchema.optional().describe('Billing cycle: { periodicity: { unit, period }, days_in_advance }. Can only be changed before any invoices exist.'),
+  repeat_after: RepeatAfterSchema.optional().describe('Legacy repeat interval; used to derive billing_cycle when billing_cycle is not given.'),
+  invoice_generation: InvoiceGenerationSchema.optional(),
   next_renewal_date: z.string().optional(),
   send_automatically: z.boolean().optional(),
   document_template_id: z.string().uuid().optional(),
@@ -256,6 +300,13 @@ export async function createSubscription(
 ): Promise<CreateResponse> {
   const validated = SubscriptionCreateSchema.parse(input);
 
+  const billing_cycle = validated.billing_cycle ?? deriveBillingCycle(validated.repeat_after);
+  if (!billing_cycle) {
+    throw new Error(
+      'A billing_cycle is required to create a subscription. Provide billing_cycle ({ periodicity: { unit, period }, days_in_advance }) or repeat_after to derive it.'
+    );
+  }
+
   const body: Record<string, unknown> = {
     title: validated.title,
     invoicee: validated.invoicee,
@@ -263,7 +314,8 @@ export async function createSubscription(
     payment_term: validated.payment_term,
     grouped_lines: validated.grouped_lines,
     starts_on: validated.starts_on,
-    repeat_after: validated.repeat_after,
+    billing_cycle,
+    invoice_generation: validated.invoice_generation ?? { action: 'draft' as const },
   };
 
   if (validated.currency) body.currency = validated.currency;
@@ -291,7 +343,9 @@ export async function updateSubscription(
   if (validated.department_id) body.department_id = validated.department_id;
   if (validated.payment_term) body.payment_term = validated.payment_term;
   if (validated.grouped_lines) body.grouped_lines = validated.grouped_lines;
-  if (validated.repeat_after) body.repeat_after = validated.repeat_after;
+  const billing_cycle = validated.billing_cycle ?? deriveBillingCycle(validated.repeat_after);
+  if (billing_cycle) body.billing_cycle = billing_cycle;
+  if (validated.invoice_generation) body.invoice_generation = validated.invoice_generation;
   if (validated.next_renewal_date) body.next_renewal_date = validated.next_renewal_date;
   if (validated.send_automatically !== undefined) body.send_automatically = validated.send_automatically;
   if (validated.document_template_id) body.document_template_id = validated.document_template_id;
