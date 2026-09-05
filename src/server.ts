@@ -1830,6 +1830,12 @@ export interface ScopeContext {
   deprecationPhase?: 'none' | 'readonly' | 'migrate-only';
   migrateUrl?: string;
   deprecationDates?: { readonly?: string; shutdown?: string };
+  /**
+   * The person this connection acts as, when it uses their own Teamleader
+   * token. Named in a refusal so the message says whose rights fell short.
+   * null = calling with the company-wide token.
+   */
+  actor?: { email: string | null } | null;
 }
 
 function buildMigrateTool(shutdownDate?: string) {
@@ -1886,8 +1892,34 @@ export function createServer(
         console.error('[Server] Token refreshed, retrying request...');
         return await fn();
       }
+
+      // A 403 is Teamleader applying its own permissions — the only place a
+      // right is ever observed, since there is no API to ask in advance.
+      // Retrying cannot help, so say whose rights fell short and who can
+      // change it, instead of relaying a bare API error.
+      if (error instanceof TeamleaderApiError && error.status === 403) {
+        throw new McpError(ErrorCode.InvalidRequest, permissionMessage(error));
+      }
+
       throw error;
     }
+  }
+
+  /**
+   * Phrase a Teamleader refusal as a rights problem rather than a broken
+   * integration — that distinction is the whole support ticket.
+   */
+  function permissionMessage(error: TeamleaderApiError): string {
+    const who = context.actor?.email
+      ? `Teamleader refused this request for ${context.actor.email}.`
+      : 'Teamleader refused this request.';
+    const detail = error.message && error.message !== 'Unknown API error' ? ` ${error.message}.` : '';
+
+    return (
+      `${who}${detail} That account does not have access to this part of Teamleader. ` +
+      'A Teamleader administrator can grant it. The MCP connection itself is fine and other ' +
+      'tools still work, so there is no point in retrying this one.'
+    );
   }
 
   const appUrl = process.env.APP_URL ?? 'https://teamleadermcp.weichie.app';

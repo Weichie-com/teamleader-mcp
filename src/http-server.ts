@@ -29,6 +29,13 @@ const APP_KEY = process.env.APP_KEY ?? '';
 const APP_BASE_URL = (process.env.APP_URL ?? 'https://teamleadermcp.weichie.app').replace(/\/$/, '');
 const MIGRATE_URL = process.env.MCP_MIGRATE_URL ?? `${APP_BASE_URL}/migrate`;
 
+// Whose Teamleader token an OAuth connection calls with. Mirrors
+// config/mcp_oauth.php: capture | prefer | require. See docs/OAUTH-STAGING.md.
+const USER_TOKEN_PHASE = (process.env.USER_TOKEN_PHASE ?? 'prefer') as
+  | 'capture'
+  | 'prefer'
+  | 'require';
+
 // Dates used only to phrase the legacy-endpoint deprecation messages. Unset =
 // the messages omit the date; the active phase comes from UUID_DEPRECATION_PHASE.
 const DEPRECATION_DATES = {
@@ -63,6 +70,12 @@ interface TenantRow extends RowDataPacket {
   mcp_uuid: string;
   company_name: string;
   company_id: string;
+  user_id: number | null;
+  user_email: string | null;
+  tl_access_token: string | null;
+  tl_refresh_token: string | null;
+  tl_token_expires_at: string | null;
+  tl_token_invalid_at: string | null;
   access_token: string;
   refresh_token: string;
   token_expires_at: string | null;
@@ -80,6 +93,8 @@ interface SessionEntry {
   internalId: string;
   lastActivity: number;
   tokenExpiresAt: number | null;
+  /** Whose token this session calls with. Absent on legacy sessions = tenant. */
+  subject?: TokenSubject;
 }
 
 interface OAuthTokenRow extends RowDataPacket {
@@ -182,6 +197,37 @@ async function getTenant(mcpUuid: string): Promise<TenantRow | undefined> {
   return rows[0];
 }
 
+/**
+ * Same as updateTenantTokens, for one person's own tokens. A successful
+ * refresh also clears an earlier invalid mark.
+ */
+async function updateUserTokens(
+  userId: number,
+  accessToken: string,
+  refreshToken: string,
+  expiresAt: string | null
+): Promise<void> {
+  const encryptedAccess = laravelEncrypt(accessToken, APP_KEY);
+  const encryptedRefresh = laravelEncrypt(refreshToken, APP_KEY);
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+
+  await pool.execute(
+    `UPDATE users
+        SET tl_access_token = ?, tl_refresh_token = ?, tl_token_expires_at = ?,
+            tl_token_invalid_at = NULL, updated_at = ?
+      WHERE id = ?`,
+    [encryptedAccess, encryptedRefresh, expiresAt, now, userId]
+  );
+}
+
+async function markUserTokenInvalid(userId: number): Promise<void> {
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+  await pool.execute(
+    'UPDATE users SET tl_token_invalid_at = ?, updated_at = ? WHERE id = ?',
+    [now, now, userId]
+  );
+}
+
 async function updateTenantTokens(
   tenantId: string,
   accessToken: string,
@@ -229,11 +275,15 @@ async function resolveOAuthToken(rawToken: string): Promise<OAuthTokenRow | unde
   const [rows] = await pool.execute<OAuthTokenRow[]>(
     `SELECT t.id, t.credential_id, t.scopes, t.expires_at,
             c.tenant_id, c.tool_allowlist, c.revoked_at AS credential_revoked_at,
+            c.user_id,
             tn.id AS internal_id, tn.access_token, tn.refresh_token,
-            tn.token_expires_at, tn.plan, tn.calls_this_month, tn.is_active, tn.trial_ends_at
+            tn.token_expires_at, tn.plan, tn.calls_this_month, tn.is_active, tn.trial_ends_at,
+            u.email AS user_email, u.tl_access_token, u.tl_refresh_token,
+            u.tl_token_expires_at, u.tl_token_invalid_at
        FROM mcp_access_tokens t
        JOIN mcp_credentials c ON c.id = t.credential_id
        JOIN tenants tn ON tn.id = c.tenant_id
+       LEFT JOIN users u ON u.id = c.user_id
       WHERE t.token_hash = ?
       LIMIT 1`,
     [tokenHash]
@@ -257,8 +307,17 @@ async function touchOAuthCredential(credentialId: string): Promise<void> {
 // Token refresh
 // =============================================================================
 
+/**
+ * Whose Teamleader tokens a session is using. A tenant subject is the company
+ * token stored when the account connected; a user subject is one person's own
+ * token, which is what makes Teamleader apply that person's rights.
+ */
+type TokenSubject =
+  | { kind: 'tenant'; id: string }
+  | { kind: 'user'; id: number; email: string | null };
+
 async function refreshTeamleaderToken(
-  tenantId: string,
+  subject: TokenSubject,
   encryptedRefreshToken: string
 ): Promise<{ accessToken: string; refreshToken: string }> {
   const currentRefreshToken = laravelDecrypt(encryptedRefreshToken, APP_KEY);
@@ -276,6 +335,12 @@ async function refreshTeamleaderToken(
 
   if (!response.ok) {
     const body = await response.text();
+    if (subject.kind === 'user') {
+      // Teamleader will not renew this person's access — they left, or an
+      // admin revoked it. Mark it so the dashboard can say so and so we stop
+      // retrying a token that is never coming back.
+      await markUserTokenInvalid(subject.id);
+    }
     throw new Error(`Token refresh failed (${response.status}): ${body}`);
   }
 
@@ -292,9 +357,13 @@ async function refreshTeamleaderToken(
     .replace(/\.\d{3}Z$/, '');
 
   // Persist new tokens to the database (encrypted for Laravel)
-  await updateTenantTokens(tenantId, data.access_token, data.refresh_token, expiresAt);
-
-  log(`Token refreshed for tenant ${tenantId}`);
+  if (subject.kind === 'user') {
+    await updateUserTokens(subject.id, data.access_token, data.refresh_token, expiresAt);
+    log(`Token refreshed for user ${subject.email ?? subject.id}`);
+  } else {
+    await updateTenantTokens(subject.id, data.access_token, data.refresh_token, expiresAt);
+    log(`Token refreshed for tenant ${subject.id}`);
+  }
 
   return {
     accessToken: data.access_token,
@@ -345,15 +414,35 @@ function startSessionCleanup(): void {
 async function ensureFreshToken(session: SessionEntry): Promise<void> {
   if (!session.tokenExpiresAt) return;
   const bufferMs = 5 * 60 * 1000; // 5 minutes before expiry
-  if (Date.now() + bufferMs >= session.tokenExpiresAt) {
-    const tenant = await getTenant(session.mcpUuid);
-    if (tenant?.refresh_token) {
-      const result = await refreshTeamleaderToken(session.internalId, tenant.refresh_token);
-      session.client.setAccessToken(result.accessToken);
-      session.tokenExpiresAt = Date.now() + 3600 * 1000;
-      log(`Proactively refreshed token for tenant ${session.internalId}`);
-    }
-  }
+  if (Date.now() + bufferMs < session.tokenExpiresAt) return;
+
+  const subject: TokenSubject = session.subject ?? { kind: 'tenant', id: session.internalId };
+
+  // Refresh whichever token this session actually calls with — refreshing the
+  // tenant's would leave a personal session holding an expired token.
+  const encryptedRefresh =
+    subject.kind === 'user'
+      ? await getUserRefreshToken(subject.id)
+      : (await getTenant(session.mcpUuid))?.refresh_token ?? null;
+
+  if (!encryptedRefresh) return;
+
+  const result = await refreshTeamleaderToken(subject, encryptedRefresh);
+  session.client.setAccessToken(result.accessToken);
+  session.tokenExpiresAt = Date.now() + 3600 * 1000;
+  log(
+    `Proactively refreshed token for ${
+      subject.kind === 'user' ? `user ${subject.email ?? subject.id}` : `tenant ${session.internalId}`
+    }`
+  );
+}
+
+async function getUserRefreshToken(userId: number): Promise<string | null> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT tl_refresh_token FROM users WHERE id = ? LIMIT 1',
+    [userId]
+  );
+  return (rows[0]?.tl_refresh_token as string | undefined) ?? null;
 }
 
 // =============================================================================
@@ -629,7 +718,7 @@ async function createApp(): Promise<express.Application> {
         if (!currentTenant || !currentTenant.refresh_token) {
           throw new Error('No refresh token available');
         }
-        const result = await refreshTeamleaderToken(currentTenant.id, currentTenant.refresh_token);
+        const result = await refreshTeamleaderToken({ kind: 'tenant', id: currentTenant.id }, currentTenant.refresh_token);
         return result.accessToken;
       };
 
@@ -910,22 +999,64 @@ async function createApp(): Promise<express.Application> {
         return;
       }
 
-      // New session: decrypt the tenant's Teamleader token and build the MCP server.
+      // New session: decide whose Teamleader token this connection calls with.
+      // A personal token makes Teamleader apply that person's own rights; the
+      // tenant token is the company-wide one and reaches everything.
+      const hasUserToken =
+        tokenRow.user_id !== null &&
+        tokenRow.tl_access_token !== null &&
+        tokenRow.tl_token_invalid_at === null;
+
+      let subject: TokenSubject;
+      if (USER_TOKEN_PHASE !== 'capture' && hasUserToken) {
+        subject = { kind: 'user', id: tokenRow.user_id as number, email: tokenRow.user_email };
+      } else if (USER_TOKEN_PHASE === 'require') {
+        // No personal token and no falling back — say so instead of quietly
+        // handing over company-wide access.
+        res.status(403).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message:
+              `This connection has no Teamleader account of its own to act as. Reconnect at ${APP_BASE_URL}/migrate to link yours.`,
+          },
+          id: (req.body as Record<string, unknown>)?.id ?? null,
+        });
+        return;
+      } else {
+        subject = { kind: 'tenant', id: tenant.id };
+        // Counted in the logs so the fallback can be retired on evidence.
+        log(
+          `[user-token-fallback] credential ${tokenRow.credential_id} (user ${
+            tokenRow.user_email ?? tokenRow.user_id ?? 'none'
+          }) is calling with the tenant token`
+        );
+      }
+
+      const encryptedAccess =
+        subject.kind === 'user' ? (tokenRow.tl_access_token as string) : tenant.access_token;
+
       let accessToken: string;
       try {
-        accessToken = laravelDecrypt(tenant.access_token, APP_KEY);
+        accessToken = laravelDecrypt(encryptedAccess, APP_KEY);
       } catch (decryptErr) {
-        log(`Token decryption failed for tenant ${tenant.id}: ${decryptErr}`);
-        res.status(500).json({ error: 'Failed to decrypt tenant credentials' });
+        log(`Token decryption failed for ${subject.kind} ${subject.id}: ${decryptErr}`);
+        res.status(500).json({ error: 'Failed to decrypt credentials' });
         return;
       }
       const client = new TeamleaderClient({ accessToken });
       const refreshCallback = async (): Promise<string> => {
+        if (subject.kind === 'user') {
+          const encryptedRefresh = await getUserRefreshToken(subject.id);
+          if (!encryptedRefresh) throw new Error('No refresh token available for this user');
+          const result = await refreshTeamleaderToken(subject, encryptedRefresh);
+          return result.accessToken;
+        }
         const currentTenant = await getTenant(tokenRow.internal_id);
         // OAuth flow does not key on mcp_uuid; fall back to direct id lookup.
         const fresh = currentTenant ?? tenant;
         if (!fresh.refresh_token) throw new Error('No refresh token available');
-        const result = await refreshTeamleaderToken(fresh.id, fresh.refresh_token);
+        const result = await refreshTeamleaderToken({ kind: 'tenant', id: fresh.id }, fresh.refresh_token);
         return result.accessToken;
       };
 
@@ -935,6 +1066,8 @@ async function createApp(): Promise<express.Application> {
         // OAuth endpoint is not deprecated — only UUID is.
         deprecationPhase: 'none',
         migrateUrl: MIGRATE_URL,
+        // Named in a refusal, so the message says whose rights fell short.
+        actor: subject.kind === 'user' ? { email: tokenRow.user_email } : null,
       });
 
       const transport = new StreamableHTTPServerTransport({
@@ -961,9 +1094,21 @@ async function createApp(): Promise<express.Application> {
           mcpUuid: namespaceKey,
           internalId: tenant.id,
           lastActivity: Date.now(),
-          tokenExpiresAt: tenant.token_expires_at ? new Date(tenant.token_expires_at).getTime() : null,
+          subject,
+          tokenExpiresAt:
+            subject.kind === 'user'
+              ? tokenRow.tl_token_expires_at
+                ? new Date(tokenRow.tl_token_expires_at).getTime()
+                : null
+              : tenant.token_expires_at
+                ? new Date(tenant.token_expires_at).getTime()
+                : null,
         });
-        log(`New OAuth session created: ${key}`);
+        log(
+          `New OAuth session created: ${key} (acting as ${
+            subject.kind === 'user' ? tokenRow.user_email ?? `user ${subject.id}` : 'the company'
+          })`
+        );
       }
 
       const methodName = extractMethodName(req.body);
