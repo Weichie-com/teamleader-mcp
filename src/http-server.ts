@@ -38,9 +38,13 @@ const USER_TOKEN_PHASE = (process.env.USER_TOKEN_PHASE ?? 'prefer') as
 
 // Dates used only to phrase the legacy-endpoint deprecation messages. Unset =
 // the messages omit the date; the active phase comes from UUID_DEPRECATION_PHASE.
+// Defaults mirror config/mcp_oauth.php in the Laravel app, which is the source
+// of truth for what customers are told. Both read the same env vars, so moving
+// the planning moves every message at once — the /migrate page, the dashboard
+// banner and the tool errors.
 const DEPRECATION_DATES = {
-  readonly: process.env.UUID_READONLY_DATE || undefined,
-  shutdown: process.env.UUID_SHUTDOWN_DATE || undefined,
+  readonly: process.env.UUID_READONLY_DATE || '2026-09-30',
+  shutdown: process.env.UUID_SHUTDOWN_DATE || '2026-10-31',
 };
 const DB_HOST = process.env.DB_HOST ?? '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT ?? '3306', 10);
