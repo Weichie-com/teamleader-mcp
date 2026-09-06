@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-09-06
+
+### Added
+
+- **OAuth-authenticated endpoint.** `POST /mcp` accepts an
+  `Authorization: Bearer <token>` issued by the hosted app, alongside the
+  existing `POST /mcp/{tenant-uuid}`. The token carries the scopes the user
+  granted on the consent screen.
+- **Scope filtering.** Every tool is tagged with a `{group, mode}` pair, and
+  `tools/list` and `tools/call` are filtered to what the token was granted, so
+  the model never sees a tool it cannot call. Groups: `crm`, `billing`, `time`,
+  `projects`, `notes_calls`, `custom_fields`, `files`, `admin` — `write`
+  implies `read`. A connection without a scope set (the legacy endpoint) is
+  unfiltered, exactly as before.
+- **Calls can run as the authorising user.** `USER_TOKEN_PHASE` decides whose
+  Teamleader token a call uses: `capture` (store the personal token, keep
+  calling with the company one), `prefer` (personal token when present,
+  otherwise the company token, logged as `[user-token-fallback]`) or `require`.
+  Teamleader then applies that person's own permissions instead of one shared
+  company-wide token.
+- **Deprecation phases for the legacy UUID endpoint.** `UUID_DEPRECATION_PHASE`
+  is `none` (unchanged), `readonly` (write tools refuse and point at the
+  migrate URL) or `migrate-only` (`tools/list` shrinks to a single
+  `teamleader_migrate` tool). `UUID_READONLY_DATE` and `UUID_SHUTDOWN_DATE`
+  carry the announced dates into those messages; leave one empty and the
+  wording drops the date rather than stating a stale one.
+- `teamleader_files_list`, `teamleader_file_info` and
+  `teamleader_file_download` — file attachments on companies, contacts, deals,
+  invoices, credit notes, products, projects and tickets.
+
+### Changed
+
+- The version the server reports on `initialize` now follows the package
+  version. It had been pinned at `1.1.0` for five releases.
+
+### Fixed
+
+- `teamleader_project_info` no longer sends includes that the API rejects.
+- `teamleader_subscription_create` sends the required `billing_cycle` and
+  `invoice_generation`.
+- Timetracking subject types match the Teamleader API enums.
+- Ten test suites that were red before the OAuth work now pass.
+
 ## [1.6.0] - 2026-09-03
 
 ### Added

@@ -1857,7 +1857,7 @@ export function createServer(
     {
       name: 'teamleader-mcp',
       title: 'Teamleader Focus',
-      version: '1.1.0',
+      version: '2.0.0',
       websiteUrl: 'https://github.com/Weichie-com/teamleader-mcp',
       icons: [
         {
