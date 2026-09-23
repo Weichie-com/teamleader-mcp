@@ -16,6 +16,14 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer } from './server.js';
 import { TeamleaderClient } from './client/teamleader.js';
+import {
+  classifyToolCall,
+  credentialLogRef,
+  tokenRejection,
+  toolNameOf,
+  unauthorizedResponse,
+  type TokenRejection,
+} from './auth/bearer.js';
 
 // =============================================================================
 // Configuration
@@ -109,6 +117,8 @@ interface OAuthTokenRow extends RowDataPacket {
   tenant_id: string;
   tool_allowlist: string | null;
   credential_revoked_at: string | null;
+  credential_kind: string | null;
+  token_hint: string | null;
   access_token: string;
   refresh_token: string;
   token_expires_at: string | null;
@@ -252,14 +262,37 @@ async function logApiCall(
   tenantId: string,
   tool: string,
   responseTimeMs: number,
-  success: boolean
+  success: boolean,
+  // Who to name in the log line. The bearer endpoint passes a credential
+  // reference so no tenant UUID ends up in the logs.
+  logSubject: string = `tenant ${tenantId}`
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
   await pool.execute(
     'INSERT INTO api_calls (tenant_id, tool, response_time_ms, success, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
     [tenantId, tool, responseTimeMs, success ? 1 : 0, now, now]
   );
-  log(`API call logged: ${tool} (${responseTimeMs}ms, ${success ? 'ok' : 'fail'}) for tenant ${tenantId}`);
+  log(`API call logged: ${tool} (${responseTimeMs}ms, ${success ? 'ok' : 'fail'}) for ${logSubject}`);
+}
+
+/**
+ * One mcp_audit_log row per tools/call on the bearer endpoint, including
+ * calls refused by scope or allowlist ("denied").
+ */
+async function writeAuditLog(entry: {
+  tenantId: string;
+  credentialId: string;
+  toolName: string;
+  status: string;
+  responseMs: number;
+  errorCode: string | null;
+  endpointKind: string;
+}): Promise<void> {
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+  await pool.execute(
+    'INSERT INTO mcp_audit_log (tenant_id, credential_id, tool_name, status, response_ms, error_code, endpoint_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [entry.tenantId, entry.credentialId, entry.toolName, entry.status, entry.responseMs, entry.errorCode, entry.endpointKind, now]
+  );
 }
 
 async function incrementCallCount(tenantId: string): Promise<void> {
@@ -270,15 +303,18 @@ async function incrementCallCount(tenantId: string): Promise<void> {
 }
 
 /**
- * Resolve an OAuth bearer token (raw, SHA-256 hashed before lookup) to a
- * credential + tenant row. Returns undefined when the token is unknown,
- * expired, or its parent credential is revoked.
+ * Resolve a bearer token (OAuth access token or personal access token; raw,
+ * SHA-256 hashed before lookup) to a credential + tenant row, or to the
+ * reason it is refused: unknown, expired, or revoked.
  */
-async function resolveOAuthToken(rawToken: string): Promise<OAuthTokenRow | undefined> {
+async function resolveOAuthToken(
+  rawToken: string
+): Promise<{ row: OAuthTokenRow; rejection: null } | { row: null; rejection: TokenRejection }> {
   const tokenHash = createHash('sha256').update(rawToken).digest('hex');
   const [rows] = await pool.execute<OAuthTokenRow[]>(
     `SELECT t.id, t.credential_id, t.scopes, t.expires_at,
             c.tenant_id, c.tool_allowlist, c.revoked_at AS credential_revoked_at,
+            c.kind AS credential_kind, c.token_hint,
             c.user_id,
             tn.id AS internal_id, tn.access_token, tn.refresh_token,
             tn.token_expires_at, tn.plan, tn.calls_this_month, tn.is_active, tn.trial_ends_at,
@@ -293,17 +329,20 @@ async function resolveOAuthToken(rawToken: string): Promise<OAuthTokenRow | unde
     [tokenHash]
   );
   const row = rows[0];
-  if (!row) return undefined;
-  if (row.credential_revoked_at) return undefined;
-  if (new Date(row.expires_at) < new Date()) return undefined;
-  return row;
+  const rejection = tokenRejection(row);
+  if (rejection || !row) return { row: null, rejection: rejection ?? 'unknown' };
+  return { row, rejection: null };
 }
 
-async function touchOAuthCredential(credentialId: string): Promise<void> {
+async function touchOAuthCredential(credentialId: string, tokenId: string): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
   await pool.execute(
     'UPDATE mcp_credentials SET last_used_at = ? WHERE id = ?',
     [now, credentialId]
+  );
+  await pool.execute(
+    'UPDATE mcp_access_tokens SET last_used_at = ? WHERE id = ?',
+    [now, tokenId]
   );
 }
 
@@ -366,7 +405,7 @@ async function refreshTeamleaderToken(
     log(`Token refreshed for user ${subject.email ?? subject.id}`);
   } else {
     await updateTenantTokens(subject.id, data.access_token, data.refresh_token, expiresAt);
-    log(`Token refreshed for tenant ${subject.id}`);
+    log(`Token refreshed for tenant #${createHash('sha256').update(subject.id).digest('hex').slice(0, 8)}`);
   }
 
   return {
@@ -381,6 +420,11 @@ async function refreshTeamleaderToken(
 
 /** Map of "tenantId:sessionId" -> SessionEntry */
 const sessions = new Map<string, SessionEntry>();
+
+/** Bearer-endpoint session keys hold credential and session UUIDs; hide them. */
+function loggableSessionKey(key: string): string {
+  return key.startsWith('oauth:') ? 'bearer session' : key;
+}
 
 function sessionKey(tenantId: string, sessionId: string): string {
   return `${tenantId}:${sessionId}`;
@@ -401,9 +445,9 @@ function startSessionCleanup(): void {
     const now = Date.now();
     for (const [key, session] of sessions) {
       if (now - session.lastActivity > SESSION_IDLE_TIMEOUT_MS) {
-        log(`Cleaning up idle session: ${key}`);
+        log(`Cleaning up idle session: ${loggableSessionKey(key)}`);
         session.transport.close().catch((err) => {
-          log(`Error closing transport for session ${key}: ${err}`);
+          log(`Error closing transport for session ${loggableSessionKey(key)}: ${err}`);
         });
         sessions.delete(key);
       }
@@ -566,7 +610,9 @@ async function createApp(): Promise<express.Application> {
 
   // Request logging for MCP endpoint debugging
   app.use('/mcp', (req: Request, _res: Response, next) => {
-    log(`[DEBUG] ${req.method} ${req.url} — Accept: ${req.headers['accept']} | Session: ${req.headers['mcp-session-id'] ?? 'none'} | Content-Type: ${req.headers['content-type']} | User-Agent: ${req.headers['user-agent']}`);
+    // The bearer endpoint logs no session UUIDs; the legacy path is unchanged.
+    const sessionForLog = req.path === '/mcp' ? (req.headers['mcp-session-id'] ? 'set' : 'none') : req.headers['mcp-session-id'] ?? 'none';
+    log(`[DEBUG] ${req.method} ${req.url} — Accept: ${req.headers['accept']} | Session: ${sessionForLog} | Content-Type: ${req.headers['content-type']} | User-Agent: ${req.headers['user-agent']}`);
     next();
   });
 
@@ -919,14 +965,39 @@ async function createApp(): Promise<express.Application> {
     }
     const rawToken = authHeader.slice('Bearer '.length).trim();
 
-    const tokenRow = await resolveOAuthToken(rawToken);
-    if (!tokenRow) {
-      res
-        .status(401)
-        .set('WWW-Authenticate', 'Bearer realm="Teamleader MCP", error="invalid_token"')
-        .json({ error: 'Token invalid, expired, or revoked' });
+    const resolved = await resolveOAuthToken(rawToken);
+    if (resolved.rejection !== null) {
+      const { header, body } = unauthorizedResponse(resolved.rejection);
+      res.status(401).set('WWW-Authenticate', header).json(body);
       return;
     }
+    const tokenRow = resolved.row;
+    const credentialKind = tokenRow.credential_kind ?? 'oauth';
+    // Named in logs instead of any tenant, credential or session UUID.
+    const credentialRef = credentialLogRef(
+      credentialKind,
+      tokenRow.token_hint,
+      createHash('sha256').update(tokenRow.credential_id).digest('hex')
+    );
+    const recordCall = async (methodName: string, elapsed: number, httpOk: boolean, body: string): Promise<void> => {
+      const bodyOk = httpOk ? detectSuccessFromBody(body, methodName) : false;
+      await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk, credentialRef);
+      const toolName = toolNameOf(req.body);
+      if (toolName) {
+        await incrementCallCount(tenant.id);
+        const outcome = classifyToolCall(body, httpOk);
+        await writeAuditLog({
+          tenantId: tenant.id,
+          credentialId: tokenRow.credential_id,
+          toolName,
+          status: outcome.status,
+          responseMs: elapsed,
+          errorCode: outcome.errorCode,
+          endpointKind: credentialKind,
+        });
+      }
+      await touchOAuthCredential(tokenRow.credential_id, tokenRow.id);
+    };
 
     // Build tenant view for downstream helpers (mirrors UUID-path shape).
     const tenant: TenantRow = {
@@ -982,13 +1053,9 @@ async function createApp(): Promise<express.Application> {
           const getBody = interceptResponse(res);
           await session.transport.handleRequest(req, res, req.body);
           if (methodName) {
-            const elapsed = Date.now() - startTime;
             const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-            const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
             try {
-              await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk);
-              if (isToolsCall(req.body)) await incrementCallCount(tenant.id);
-              await touchOAuthCredential(tokenRow.credential_id);
+              await recordCall(methodName, Date.now() - startTime, httpOk, getBody());
             } catch (logErr) {
               log(`Failed to log API call: ${logErr}`);
             }
@@ -1031,7 +1098,7 @@ async function createApp(): Promise<express.Application> {
         subject = { kind: 'tenant', id: tenant.id };
         // Counted in the logs so the fallback can be retired on evidence.
         log(
-          `[user-token-fallback] credential ${tokenRow.credential_id} (user ${
+          `[user-token-fallback] ${credentialRef} (user ${
             tokenRow.user_email ?? tokenRow.user_id ?? 'none'
           }) is calling with the tenant token`
         );
@@ -1044,7 +1111,7 @@ async function createApp(): Promise<express.Application> {
       try {
         accessToken = laravelDecrypt(encryptedAccess, APP_KEY);
       } catch (decryptErr) {
-        log(`Token decryption failed for ${subject.kind} ${subject.id}: ${decryptErr}`);
+        log(`Token decryption failed for ${subject.kind} of ${credentialRef}: ${decryptErr}`);
         res.status(500).json({ error: 'Failed to decrypt credentials' });
         return;
       }
@@ -1082,7 +1149,7 @@ async function createApp(): Promise<express.Application> {
         if (sid) {
           const key = sessionKey(namespaceKey, sid);
           sessions.delete(key);
-          log(`OAuth session closed: ${key}`);
+          log(`Bearer session closed (${credentialRef})`);
         }
       };
       await server.connect(transport);
@@ -1109,7 +1176,7 @@ async function createApp(): Promise<express.Application> {
                 : null,
         });
         log(
-          `New OAuth session created: ${key} (acting as ${
+          `New bearer session created for ${credentialRef} (acting as ${
             subject.kind === 'user' ? tokenRow.user_email ?? `user ${subject.id}` : 'the company'
           })`
         );
@@ -1117,19 +1184,15 @@ async function createApp(): Promise<express.Application> {
 
       const methodName = extractMethodName(req.body);
       if (methodName) {
-        const elapsed = Date.now() - startTime;
         const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-        const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
         try {
-          await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk);
-          if (isToolsCall(req.body)) await incrementCallCount(tenant.id);
-          await touchOAuthCredential(tokenRow.credential_id);
+          await recordCall(methodName, Date.now() - startTime, httpOk, getBody());
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
         }
       }
     } catch (err) {
-      log(`Error handling POST /mcp (oauth): ${err}`);
+      log(`Error handling POST /mcp (${credentialRef}): ${err}`);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Internal server error' });
       }
