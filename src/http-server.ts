@@ -24,6 +24,7 @@ import {
   unauthorizedResponse,
   type TokenRejection,
 } from './auth/bearer.js';
+import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
 
 // =============================================================================
 // Configuration
@@ -36,6 +37,11 @@ const APP_KEY = process.env.APP_KEY ?? '';
 // or missing env can never point customers at a domain that does not exist.
 const APP_BASE_URL = (process.env.APP_URL ?? 'https://teamleadermcp.weichie.app').replace(/\/$/, '');
 const MIGRATE_URL = process.env.MCP_MIGRATE_URL ?? `${APP_BASE_URL}/migrate`;
+
+// Legacy /mcp/{uuid} endpoint kill switch. On (the default) = every request on
+// that path gets a reconnect message and never reaches the database or
+// Teamleader. Set UUID_ROUTE_DISABLED=false to bring the old route back.
+const UUID_ROUTE_DISABLED = isUuidRouteDisabled();
 
 // Whose Teamleader token an OAuth connection calls with. Mirrors
 // config/mcp_oauth.php: capture | prefer | require. See docs/OAUTH-STAGING.md.
@@ -609,10 +615,11 @@ async function createApp(): Promise<express.Application> {
   app.use(express.json());
 
   // Request logging for MCP endpoint debugging
+  // The legacy path segment is a tenant secret, so it never reaches the log.
   app.use('/mcp', (req: Request, _res: Response, next) => {
-    // The bearer endpoint logs no session UUIDs; the legacy path is unchanged.
-    const sessionForLog = req.path === '/mcp' ? (req.headers['mcp-session-id'] ? 'set' : 'none') : req.headers['mcp-session-id'] ?? 'none';
-    log(`[DEBUG] ${req.method} ${req.url} — Accept: ${req.headers['accept']} | Session: ${sessionForLog} | Content-Type: ${req.headers['content-type']} | User-Agent: ${req.headers['user-agent']}`);
+    const path = req.path === '/' ? '' : '/<redacted>';
+    const sessionForLog = req.headers['mcp-session-id'] ? 'set' : 'none';
+    log(`[DEBUG] ${req.method} /mcp${path} — Accept: ${req.headers['accept']} | Session: ${sessionForLog} | Content-Type: ${req.headers['content-type']} | User-Agent: ${req.headers['user-agent']}`);
     next();
   });
 
@@ -625,6 +632,14 @@ async function createApp(): Promise<express.Application> {
     next();
   });
 
+  let disabledUuidRoute: DisabledUuidRoute | null = null;
+  if (UUID_ROUTE_DISABLED) {
+    disabledUuidRoute = createDisabledUuidRoute({ baseUrl: APP_BASE_URL, log });
+    app.use(disabledUuidRoute.router);
+    app.use(disabledUuidRoute.errorHandler);
+    log('Legacy /mcp/{uuid} route is disabled (UUID_ROUTE_DISABLED)');
+  }
+
   // Handle OPTIONS preflight
   app.options('/mcp/:tenantId', (_req: Request, res: Response) => {
     res.status(204).end();
@@ -632,7 +647,12 @@ async function createApp(): Promise<express.Application> {
 
   // Health check
   app.get('/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', sessions: sessions.size });
+    res.json({
+      status: 'ok',
+      sessions: sessions.size,
+      uuid_route_disabled: UUID_ROUTE_DISABLED,
+      ...(disabledUuidRoute ? { uuid_route_refused: disabledUuidRoute.counters() } : {}),
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -1276,7 +1296,7 @@ async function main(): Promise<void> {
 
   app.listen(MCP_PORT, '0.0.0.0', () => {
     log(`Teamleader MCP HTTP server listening on port ${MCP_PORT}`);
-    log(`Endpoint: POST|GET|DELETE /mcp/:tenantId`);
+    log(`Endpoint: POST /mcp (OAuth)${UUID_ROUTE_DISABLED ? '' : ', POST|GET|DELETE /mcp/:tenantId'}`);
     log(`Health:   GET /health`);
   });
 }
