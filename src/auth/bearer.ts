@@ -61,17 +61,22 @@ export function classifyToolCall(body: string, httpOk: boolean): AuditOutcome {
     if (payload?.error && typeof payload.error === 'object') {
       return { status: 'error', errorCode: `rpc_${payload.error.code ?? 'error'}` };
     }
-    if (payload?.result?.isError === true) {
-      const text = (payload.result.content ?? [])
-        .map((c: { text?: string }) => c?.text ?? '')
-        .join(' ');
-      for (const [pattern, code] of DENIAL_PATTERNS) {
-        if (pattern.test(text)) return { status: 'denied', errorCode: code };
-      }
-      return { status: 'error', errorCode: 'tool_error' };
-    }
+    if (payload?.result?.isError === true) return classifyToolResult(payload.result);
   }
   return { status: 'ok', errorCode: null };
+}
+
+/** Classify the result object a tools/call handler returned. */
+export function classifyToolResult(result: unknown): AuditOutcome {
+  const r = result as { isError?: unknown; content?: unknown } | null;
+  if (!r || r.isError !== true) return { status: 'ok', errorCode: null };
+  const text = (Array.isArray(r.content) ? r.content : [])
+    .map((c: { text?: unknown }) => (typeof c?.text === 'string' ? c.text : ''))
+    .join(' ');
+  for (const [pattern, code] of DENIAL_PATTERNS) {
+    if (pattern.test(text)) return { status: 'denied', errorCode: code };
+  }
+  return { status: 'error', errorCode: 'tool_error' };
 }
 
 function jsonPayloads(body: string): any[] {

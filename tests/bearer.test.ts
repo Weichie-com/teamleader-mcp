@@ -99,3 +99,20 @@ describe('credentialLogRef', () => {
     expect(credentialLogRef('pat', 'ab12', fingerprint)).not.toContain(uuid);
   });
 });
+
+describe('classifyToolResult', () => {
+  it('reads the outcome straight from the handler result', async () => {
+    const { classifyToolResult } = await import('../src/auth/bearer.js');
+    expect(classifyToolResult({ content: [{ type: 'text', text: '{}' }] })).toEqual({ status: 'ok', errorCode: null });
+    expect(
+      classifyToolResult({ isError: true, content: [{ type: 'text', text: `Tool "x" is not in this credential's tool allowlist.` }] })
+    ).toEqual({ status: 'denied', errorCode: 'not_in_allowlist' });
+    expect(
+      classifyToolResult({ isError: true, content: [{ type: 'text', text: 'Tool "x" requires scope "tl:deals.write" which this token does not have.' }] })
+    ).toEqual({ status: 'denied', errorCode: 'missing_scope' });
+    expect(classifyToolResult({ isError: true, content: [{ type: 'text', text: 'Teamleader said no' }] })).toEqual({
+      status: 'error',
+      errorCode: 'tool_error',
+    });
+  });
+});

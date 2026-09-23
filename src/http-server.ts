@@ -14,7 +14,9 @@ import express, { Request, Response } from 'express';
 import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createServer } from './server.js';
+import { createServer, type ToolOutcome } from './server.js';
+import { log } from './log-redaction.js';
+import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
 import {
   classifyToolCall,
@@ -42,6 +44,14 @@ const MIGRATE_URL = process.env.MCP_MIGRATE_URL ?? `${APP_BASE_URL}/migrate`;
 // that path gets a reconnect message and never reaches the database or
 // Teamleader. Set UUID_ROUTE_DISABLED=false to bring the old route back.
 const UUID_ROUTE_DISABLED = isUuidRouteDisabled();
+
+// Brute-force brake on POST /mcp: failed bearer authentications per client IP
+// and per token hint within one minute.
+const AUTH_FAILURE_LIMIT = parseInt(process.env.AUTH_FAILURE_LIMIT_PER_MINUTE || '20', 10);
+const authFailures = new FailureLimiter(AUTH_FAILURE_LIMIT, 60_000);
+// Client -> Traefik -> nginx -> Node: two proxies whose X-Forwarded-For
+// entries are trusted, so req.ip is the client and cannot be spoofed.
+const TRUST_PROXY_HOPS = parseInt(process.env.TRUST_PROXY_HOPS || '2', 10);
 
 // Whose Teamleader token an OAuth connection calls with. Mirrors
 // config/mcp_oauth.php: capture | prefer | require. See docs/OAUTH-STAGING.md.
@@ -113,6 +123,8 @@ interface SessionEntry {
   tokenExpiresAt: number | null;
   /** Whose token this session calls with. Absent on legacy sessions = tenant. */
   subject?: TokenSubject;
+  /** JSON-RPC ids of tools/calls whose audit row the tool handler already wrote. */
+  auditedRequests?: Set<string | number>;
 }
 
 interface OAuthTokenRow extends RowDataPacket {
@@ -503,10 +515,6 @@ async function getUserRefreshToken(userId: number): Promise<string | null> {
 // Helpers
 // =============================================================================
 
-function log(message: string): void {
-  const timestamp = new Date().toISOString();
-  process.stderr.write(`[${timestamp}] ${message}\n`);
-}
 
 /**
  * Safely extract a single string value from an Express route param
@@ -530,6 +538,21 @@ function headerStr(value: string | string[] | undefined): string | undefined {
  * Intercept data written to an Express response to capture the SSE body.
  * Returns a function that retrieves the captured chunks after the response is done.
  */
+function isHttpOk(res: Response): boolean {
+  return res.statusCode >= 200 && res.statusCode < 400;
+}
+
+/**
+ * Run a bookkeeping step once the response is complete. In SSE mode
+ * transport.handleRequest() returns before the body is written, so reading
+ * the captured body any earlier sees an empty string.
+ */
+function onResponseDone(res: Response, task: () => Promise<void>): void {
+  res.once('close', () => {
+    task().catch((err) => log(`Failed to log API call: ${err}`));
+  });
+}
+
 function interceptResponse(res: Response): () => string {
   const chunks: Buffer[] = [];
   const originalWrite = res.write.bind(res);
@@ -610,6 +633,7 @@ function isToolsCall(body: unknown): boolean {
 
 async function createApp(): Promise<express.Application> {
   const app = express();
+  app.set('trust proxy', TRUST_PROXY_HOPS);
 
   // Parse JSON bodies for MCP protocol messages
   app.use(express.json());
@@ -985,8 +1009,19 @@ async function createApp(): Promise<express.Application> {
     }
     const rawToken = authHeader.slice('Bearer '.length).trim();
 
+    const limiterKeys = authFailureKeys(req.ip, rawToken);
+    const retryAfter = Math.max(...limiterKeys.map((key) => authFailures.retryAfter(key)));
+    if (retryAfter > 0) {
+      res
+        .status(429)
+        .set('Retry-After', String(retryAfter))
+        .json({ error: 'Too many failed authentication attempts. Try again later.' });
+      return;
+    }
+
     const resolved = await resolveOAuthToken(rawToken);
     if (resolved.rejection !== null) {
+      for (const key of limiterKeys) authFailures.recordFailure(key);
       const { header, body } = unauthorizedResponse(resolved.rejection);
       res.status(401).set('WWW-Authenticate', header).json(body);
       return;
@@ -999,12 +1034,37 @@ async function createApp(): Promise<express.Application> {
       tokenRow.token_hint,
       createHash('sha256').update(tokenRow.credential_id).digest('hex')
     );
-    const recordCall = async (methodName: string, elapsed: number, httpOk: boolean, body: string): Promise<void> => {
+    const auditToolOutcome = (outcome: ToolOutcome): void => {
+      writeAuditLog({
+        tenantId: tenant.id,
+        credentialId: tokenRow.credential_id,
+        toolName: outcome.toolName.slice(0, 191),
+        status: outcome.status,
+        responseMs: outcome.responseMs,
+        errorCode: outcome.errorCode,
+        endpointKind: credentialKind,
+      }).catch((err) => log(`Failed to write audit log: ${err}`));
+    };
+    // Runs once the response is complete. The audit row normally comes from
+    // the tool handler (auditToolOutcome); this only covers a tools/call that
+    // never reached it, such as a malformed request refused by the SDK.
+    const recordCall = async (
+      methodName: string,
+      elapsed: number,
+      httpOk: boolean,
+      body: string,
+      auditedRequests: Set<string | number>
+    ): Promise<void> => {
       const bodyOk = httpOk ? detectSuccessFromBody(body, methodName) : false;
       await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk, credentialRef);
       const toolName = toolNameOf(req.body);
       if (toolName) {
         await incrementCallCount(tenant.id);
+        const requestId = (req.body as { id?: string | number }).id;
+        if (requestId !== undefined && auditedRequests.delete(requestId)) {
+          await touchOAuthCredential(tokenRow.credential_id, tokenRow.id);
+          return;
+        }
         const outcome = classifyToolCall(body, httpOk);
         await writeAuditLog({
           tenantId: tenant.id,
@@ -1071,15 +1131,11 @@ async function createApp(): Promise<express.Application> {
           await ensureFreshToken(session);
           const methodName = extractMethodName(req.body);
           const getBody = interceptResponse(res);
-          await session.transport.handleRequest(req, res, req.body);
+          const audited = session.auditedRequests ?? new Set<string | number>();
           if (methodName) {
-            const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-            try {
-              await recordCall(methodName, Date.now() - startTime, httpOk, getBody());
-            } catch (logErr) {
-              log(`Failed to log API call: ${logErr}`);
-            }
+            onResponseDone(res, () => recordCall(methodName, Date.now() - startTime, isHttpOk(res), getBody(), audited));
           }
+          await session.transport.handleRequest(req, res, req.body);
           return;
         }
         res.status(404).json({
@@ -1151,9 +1207,14 @@ async function createApp(): Promise<express.Application> {
         return result.accessToken;
       };
 
+      const auditedRequests = new Set<string | number>();
       const server = createServer(client, refreshCallback, {
         scopes,
         toolAllowlist,
+        onToolOutcome: (outcome) => {
+          auditedRequests.add(outcome.requestId);
+          auditToolOutcome(outcome);
+        },
         // OAuth endpoint is not deprecated — only UUID is.
         deprecationPhase: 'none',
         migrateUrl: MIGRATE_URL,
@@ -1174,6 +1235,10 @@ async function createApp(): Promise<express.Application> {
       };
       await server.connect(transport);
       const getBody = interceptResponse(res);
+      const methodName = extractMethodName(req.body);
+      if (methodName) {
+        onResponseDone(res, () => recordCall(methodName, Date.now() - startTime, isHttpOk(res), getBody(), auditedRequests));
+      }
       await transport.handleRequest(req, res, req.body);
       const newSessionId = transport.sessionId;
       if (newSessionId) {
@@ -1186,6 +1251,7 @@ async function createApp(): Promise<express.Application> {
           internalId: tenant.id,
           lastActivity: Date.now(),
           subject,
+          auditedRequests,
           tokenExpiresAt:
             subject.kind === 'user'
               ? tokenRow.tl_token_expires_at
@@ -1202,15 +1268,6 @@ async function createApp(): Promise<express.Application> {
         );
       }
 
-      const methodName = extractMethodName(req.body);
-      if (methodName) {
-        const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-        try {
-          await recordCall(methodName, Date.now() - startTime, httpOk, getBody());
-        } catch (logErr) {
-          log(`Failed to log API call: ${logErr}`);
-        }
-      }
     } catch (err) {
       log(`Error handling POST /mcp (${credentialRef}): ${err}`);
       if (!res.headersSent) {

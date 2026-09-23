@@ -17,6 +17,7 @@ import { z } from 'zod';
 
 import { TeamleaderClient, TeamleaderApiError } from './client/teamleader.js';
 import { TokenManager } from './auth/token-manager.js';
+import { AuditOutcome, classifyToolResult } from './auth/bearer.js';
 import * as calendar from './tools/calendar.js';
 import * as contacts from './tools/contacts.js';
 import * as companies from './tools/companies.js';
@@ -1836,6 +1837,14 @@ export interface ScopeContext {
    * null = calling with the company-wide token.
    */
   actor?: { email: string | null } | null;
+  /** Called once per tools/call, as soon as the handler has an outcome. */
+  onToolOutcome?: (outcome: ToolOutcome) => void;
+}
+
+export interface ToolOutcome extends AuditOutcome {
+  toolName: string;
+  requestId: string | number;
+  responseMs: number;
 }
 
 function buildMigrateTool(shutdownDate?: string) {
@@ -1960,7 +1969,7 @@ export function createServer(
   });
 
   // Handle tool calls — gate on scopes + deprecation phase.
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const handleToolCall = async (request: { params: { name: string; arguments?: Record<string, unknown> } }) => {
     const { name, arguments: args } = request.params;
 
     // Migrate-only phase: every call returns the migration helper response.
@@ -2969,6 +2978,23 @@ export function createServer(
           `Validation error: ${error.errors.map((e) => e.message).join(', ')}`
         );
       }
+      throw error;
+    }
+  };
+
+  // The outcome is taken here, when the handler is done, because the HTTP
+  // layer cannot read it reliably: in SSE mode the response body is written
+  // after transport.handleRequest() has already returned.
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const startedAt = Date.now();
+    const report = (outcome: AuditOutcome) =>
+      context.onToolOutcome?.({ toolName: request.params.name, requestId: extra.requestId, responseMs: Date.now() - startedAt, ...outcome });
+    try {
+      const result = await handleToolCall(request);
+      report(classifyToolResult(result));
+      return result;
+    } catch (error) {
+      report({ status: 'error', errorCode: `rpc_${error instanceof McpError ? error.code : ErrorCode.InternalError}` });
       throw error;
     }
   });
