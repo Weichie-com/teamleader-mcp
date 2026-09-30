@@ -26,6 +26,8 @@ import {
   unauthorizedResponse,
   type TokenRejection,
 } from './auth/bearer.js';
+import { TokenRefresher, type TokenSubject } from './auth/token-refresh.js';
+import { createMysqlTokenStore } from './auth/token-store.js';
 import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
 
 // =============================================================================
@@ -229,53 +231,6 @@ async function getTenant(mcpUuid: string): Promise<TenantRow | undefined> {
   return rows[0];
 }
 
-/**
- * Same as updateTenantTokens, for one person's own tokens. A successful
- * refresh also clears an earlier invalid mark.
- */
-async function updateUserTokens(
-  userId: number,
-  accessToken: string,
-  refreshToken: string,
-  expiresAt: string | null
-): Promise<void> {
-  const encryptedAccess = laravelEncrypt(accessToken, APP_KEY);
-  const encryptedRefresh = laravelEncrypt(refreshToken, APP_KEY);
-  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
-
-  await pool.execute(
-    `UPDATE users
-        SET tl_access_token = ?, tl_refresh_token = ?, tl_token_expires_at = ?,
-            tl_token_invalid_at = NULL, updated_at = ?
-      WHERE id = ?`,
-    [encryptedAccess, encryptedRefresh, expiresAt, now, userId]
-  );
-}
-
-async function markUserTokenInvalid(userId: number): Promise<void> {
-  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
-  await pool.execute(
-    'UPDATE users SET tl_token_invalid_at = ?, updated_at = ? WHERE id = ?',
-    [now, now, userId]
-  );
-}
-
-async function updateTenantTokens(
-  tenantId: string,
-  accessToken: string,
-  refreshToken: string,
-  expiresAt: string | null
-): Promise<void> {
-  const encryptedAccess = laravelEncrypt(accessToken, APP_KEY);
-  const encryptedRefresh = laravelEncrypt(refreshToken, APP_KEY);
-  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
-
-  await pool.execute(
-    'UPDATE tenants SET access_token = ?, refresh_token = ?, token_expires_at = ?, updated_at = ? WHERE id = ?',
-    [encryptedAccess, encryptedRefresh, expiresAt, now, tenantId]
-  );
-}
-
 async function logApiCall(
   tenantId: string,
   tool: string,
@@ -369,67 +324,14 @@ async function touchOAuthCredential(credentialId: string, tokenId: string): Prom
 // =============================================================================
 
 /**
- * Whose Teamleader tokens a session is using. A tenant subject is the company
- * token stored when the account connected; a user subject is one person's own
- * token, which is what makes Teamleader apply that person's rights.
+ * One refresher for the whole process: it single-flights refreshes per token
+ * subject and holds a MySQL lock around each, see auth/token-refresh.ts.
+ * Created in main() once the pool exists.
  */
-type TokenSubject =
-  | { kind: 'tenant'; id: string }
-  | { kind: 'user'; id: number; email: string | null };
+let tokenRefresher: TokenRefresher;
 
-async function refreshTeamleaderToken(
-  subject: TokenSubject,
-  encryptedRefreshToken: string
-): Promise<{ accessToken: string; refreshToken: string }> {
-  const currentRefreshToken = laravelDecrypt(encryptedRefreshToken, APP_KEY);
-
-  const response = await fetch('https://focus.teamleader.eu/oauth2/access_token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'refresh_token',
-      client_id: TEAMLEADER_CLIENT_ID,
-      client_secret: TEAMLEADER_CLIENT_SECRET,
-      refresh_token: currentRefreshToken,
-    }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    if (subject.kind === 'user') {
-      // Teamleader will not renew this person's access — they left, or an
-      // admin revoked it. Mark it so the dashboard can say so and so we stop
-      // retrying a token that is never coming back.
-      await markUserTokenInvalid(subject.id);
-    }
-    throw new Error(`Token refresh failed (${response.status}): ${body}`);
-  }
-
-  const data = (await response.json()) as {
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-  };
-
-  // Compute expiry timestamp
-  const expiresAt = new Date(Date.now() + data.expires_in * 1000)
-    .toISOString()
-    .replace('T', ' ')
-    .replace(/\.\d{3}Z$/, '');
-
-  // Persist new tokens to the database (encrypted for Laravel)
-  if (subject.kind === 'user') {
-    await updateUserTokens(subject.id, data.access_token, data.refresh_token, expiresAt);
-    log(`Token refreshed for user ${subject.email ?? subject.id}`);
-  } else {
-    await updateTenantTokens(subject.id, data.access_token, data.refresh_token, expiresAt);
-    log(`Token refreshed for tenant #${createHash('sha256').update(subject.id).digest('hex').slice(0, 8)}`);
-  }
-
-  return {
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token,
-  };
+async function refreshTeamleaderToken(subject: TokenSubject): Promise<string> {
+  return (await tokenRefresher.refresh(subject)).accessToken;
 }
 
 // =============================================================================
@@ -484,31 +386,16 @@ async function ensureFreshToken(session: SessionEntry): Promise<void> {
 
   const subject: TokenSubject = session.subject ?? { kind: 'tenant', id: session.internalId };
 
-  // Refresh whichever token this session actually calls with — refreshing the
+  // Refresh whichever token this session actually calls with. Refreshing the
   // tenant's would leave a personal session holding an expired token.
-  const encryptedRefresh =
-    subject.kind === 'user'
-      ? await getUserRefreshToken(subject.id)
-      : (await getTenant(session.mcpUuid))?.refresh_token ?? null;
-
-  if (!encryptedRefresh) return;
-
-  const result = await refreshTeamleaderToken(subject, encryptedRefresh);
-  session.client.setAccessToken(result.accessToken);
+  const accessToken = await refreshTeamleaderToken(subject);
+  session.client.setAccessToken(accessToken);
   session.tokenExpiresAt = Date.now() + 3600 * 1000;
   log(
     `Proactively refreshed token for ${
       subject.kind === 'user' ? `user ${subject.email ?? subject.id}` : `tenant ${session.internalId}`
     }`
   );
-}
-
-async function getUserRefreshToken(userId: number): Promise<string | null> {
-  const [rows] = await pool.execute<RowDataPacket[]>(
-    'SELECT tl_refresh_token FROM users WHERE id = ? LIMIT 1',
-    [userId]
-  );
-  return (rows[0]?.tl_refresh_token as string | undefined) ?? null;
 }
 
 // =============================================================================
@@ -806,15 +693,8 @@ async function createApp(): Promise<express.Application> {
       const client = new TeamleaderClient({ accessToken });
 
       // Build token refresh callback
-      const refreshCallback = async (): Promise<string> => {
-        // Re-read the tenant from DB to get current refresh token
-        const currentTenant = await getTenant(tenantId);
-        if (!currentTenant || !currentTenant.refresh_token) {
-          throw new Error('No refresh token available');
-        }
-        const result = await refreshTeamleaderToken({ kind: 'tenant', id: currentTenant.id }, currentTenant.refresh_token);
-        return result.accessToken;
-      };
+      const tenantSubject: TokenSubject = { kind: 'tenant', id: tenant.id };
+      const refreshCallback = (): Promise<string> => refreshTeamleaderToken(tenantSubject);
 
       // Create MCP server — for UUID endpoints, derive deprecation context
       // from env so we can flip phases (none → readonly → migrate-only)
@@ -1192,20 +1072,9 @@ async function createApp(): Promise<express.Application> {
         return;
       }
       const client = new TeamleaderClient({ accessToken });
-      const refreshCallback = async (): Promise<string> => {
-        if (subject.kind === 'user') {
-          const encryptedRefresh = await getUserRefreshToken(subject.id);
-          if (!encryptedRefresh) throw new Error('No refresh token available for this user');
-          const result = await refreshTeamleaderToken(subject, encryptedRefresh);
-          return result.accessToken;
-        }
-        const currentTenant = await getTenant(tokenRow.internal_id);
-        // OAuth flow does not key on mcp_uuid; fall back to direct id lookup.
-        const fresh = currentTenant ?? tenant;
-        if (!fresh.refresh_token) throw new Error('No refresh token available');
-        const result = await refreshTeamleaderToken({ kind: 'tenant', id: fresh.id }, fresh.refresh_token);
-        return result.accessToken;
-      };
+      // Always by the internal tenant id (subject.id), never via mcp_uuid, and
+      // never from the token snapshot taken when this session opened.
+      const refreshCallback = (): Promise<string> => refreshTeamleaderToken(subject);
 
       const auditedRequests = new Set<string | number>();
       const server = createServer(client, refreshCallback, {
@@ -1335,6 +1204,15 @@ async function main(): Promise<void> {
 
   // Create MySQL connection pool
   pool = createPool();
+  tokenRefresher = new TokenRefresher({
+    store: createMysqlTokenStore(pool),
+    clientId: TEAMLEADER_CLIENT_ID,
+    clientSecret: TEAMLEADER_CLIENT_SECRET,
+    decrypt: (payload) => laravelDecrypt(payload, APP_KEY),
+    encrypt: (value) => laravelEncrypt(value, APP_KEY),
+    log,
+    tenantRef: (tenantId) => createHash('sha256').update(tenantId).digest('hex').slice(0, 8),
+  });
 
   // Verify database is accessible
   try {
