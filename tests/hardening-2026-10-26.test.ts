@@ -167,6 +167,14 @@ describe('error_detail', () => {
     expect(errorDetail(null)).toBeNull();
   });
 
+  it('drops e-mail addresses and echoed values', () => {
+    const detail = errorDetail("Teamleader 403: Teamleader refused this request for jan@klant.be. Invalid enum value. Expected 'a' | 'b', received 'Geheim'")!;
+    expect(detail).not.toContain('jan@klant.be');
+    expect(detail).not.toContain('Geheim');
+    expect(detail).toContain('<email>');
+    expect(detail).toMatch(/^Teamleader 403: /);
+  });
+
   it('can be written to a log file in storage/logs', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'mcp-log-')), 'mcp.log');
     logToFile('API call logged: x [tool] (1ms, fail tl_400): Teamleader 400: nope', file);
