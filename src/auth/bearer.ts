@@ -4,6 +4,8 @@
  * logs. Kept free of I/O so they can be unit tested.
  */
 
+import { errorDetail, TEAMLEADER_ERROR_PREFIX } from '../error-detail.js';
+
 export type TokenRejection = 'unknown' | 'expired' | 'revoked';
 
 export interface BearerTokenState {
@@ -41,6 +43,8 @@ export type AuditStatus = 'ok' | 'error' | 'denied';
 export interface AuditOutcome {
   status: AuditStatus;
   errorCode: string | null;
+  /** Status and message of a failure, see error-detail.ts. Never arguments or bodies. */
+  errorDetail?: string | null;
 }
 
 // Refusal texts produced by the tools/call handler in server.ts.
@@ -59,7 +63,13 @@ export function classifyToolCall(body: string, httpOk: boolean): AuditOutcome {
 
   for (const payload of jsonPayloads(body)) {
     if (payload?.error && typeof payload.error === 'object') {
-      return { status: 'error', errorCode: `rpc_${payload.error.code ?? 'error'}` };
+      const message = typeof payload.error.message === 'string' ? payload.error.message : null;
+      const tl = message ? /^(?:MCP error -?\d+: )?Teamleader (\d{3}): /.exec(message) : null;
+      return {
+        status: 'error',
+        errorCode: tl ? `tl_${tl[1]}` : `rpc_${payload.error.code ?? 'error'}`,
+        errorDetail: errorDetail(message),
+      };
     }
     if (payload?.result?.isError === true) return classifyToolResult(payload.result);
   }
@@ -76,7 +86,9 @@ export function classifyToolResult(result: unknown): AuditOutcome {
   for (const [pattern, code] of DENIAL_PATTERNS) {
     if (pattern.test(text)) return { status: 'denied', errorCode: code };
   }
-  return { status: 'error', errorCode: 'tool_error' };
+  const tl = TEAMLEADER_ERROR_PREFIX.exec(text);
+  if (tl) return { status: 'error', errorCode: `tl_${tl[1]}`, errorDetail: errorDetail(text) };
+  return { status: 'error', errorCode: 'tool_error', errorDetail: errorDetail(text) };
 }
 
 function jsonPayloads(body: string): any[] {

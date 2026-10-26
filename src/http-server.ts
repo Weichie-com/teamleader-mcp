@@ -15,7 +15,7 @@ import mysql, { Pool, RowDataPacket } from 'mysql2/promise';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer, type ToolOutcome } from './server.js';
-import { log } from './log-redaction.js';
+import { log, logToFile } from './log-redaction.js';
 import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
 import {
@@ -247,7 +247,12 @@ async function logApiCall(
     [tenantId, tool, call.method, call.kind, responseTimeMs, call.success ? 1 : 0, call.errorCode, now, now]
   );
   const outcome = call.success ? 'ok' : `fail ${call.errorCode ?? ''}`.trim();
-  log(`API call logged: ${tool} [${call.kind}] (${responseTimeMs}ms, ${outcome}) for ${logSubject}`);
+  const detail = !call.success && call.errorDetail ? `: ${call.errorDetail}` : '';
+  const line = `API call logged: ${tool} [${call.kind}] (${responseTimeMs}ms, ${outcome})${detail} for ${logSubject}`;
+  log(line);
+  // Failures also go to storage/logs, which survives in the app's own log
+  // directory next to laravel.log instead of only in the container output.
+  if (!call.success) logToFile(line);
 }
 
 /**
@@ -261,12 +266,13 @@ async function writeAuditLog(entry: {
   status: string;
   responseMs: number;
   errorCode: string | null;
+  errorDetail?: string | null;
   endpointKind: string;
 }): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
   await pool.execute(
-    'INSERT INTO mcp_audit_log (tenant_id, credential_id, tool_name, status, response_ms, error_code, endpoint_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [entry.tenantId, entry.credentialId, entry.toolName, entry.status, entry.responseMs, entry.errorCode, entry.endpointKind, now]
+    'INSERT INTO mcp_audit_log (tenant_id, credential_id, tool_name, status, response_ms, error_code, error_detail, endpoint_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [entry.tenantId, entry.credentialId, entry.toolName, entry.status, entry.responseMs, entry.errorCode, entry.status === 'ok' ? null : entry.errorDetail ?? null, entry.endpointKind, now]
   );
 }
 
@@ -883,6 +889,7 @@ async function createApp(): Promise<express.Application> {
         status: outcome.status,
         responseMs: outcome.responseMs,
         errorCode: outcome.errorCode,
+        errorDetail: outcome.errorDetail,
         endpointKind: credentialKind,
       }).catch((err) => log(`Failed to write audit log: ${err}`));
     };
@@ -913,6 +920,7 @@ async function createApp(): Promise<express.Application> {
           status: outcome.status,
           responseMs: elapsed,
           errorCode: outcome.errorCode,
+          errorDetail: outcome.errorDetail,
           endpointKind: credentialKind,
         });
       }
@@ -1040,10 +1048,12 @@ async function createApp(): Promise<express.Application> {
       const server = createServer(client, refreshCallback, {
         scopes,
         toolAllowlist,
-        onToolOutcome: (outcome) => {
-          auditedRequests.add(outcome.requestId);
-          auditToolOutcome(outcome);
-        },
+        // Marked at the start, not at the outcome: when the client drops the
+        // connection first, the response closes before the handler is done,
+        // and a mark set only at the outcome made recordCall write a second,
+        // fallback audit row for the same call.
+        onToolStart: (requestId) => auditedRequests.add(requestId),
+        onToolOutcome: auditToolOutcome,
         // OAuth endpoint is not deprecated — only UUID is.
         deprecationPhase: 'none',
         migrateUrl: MIGRATE_URL,

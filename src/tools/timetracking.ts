@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import { dateTimeFilter } from './date-filter.js';
 
 // ============================================================================
 // ZOD SCHEMAS
@@ -39,10 +40,10 @@ const CustomFieldValueSchema = z.object({
 export const TimeTrackingListFilterSchema = z.object({
   ids: z.array(z.string().uuid()).optional(),
   user_id: z.string().uuid().optional(),
-  started_after: z.string().optional().describe('Filter on entries started on or after this date (inclusive)'),
-  started_before: z.string().optional().describe('Filter on entries started on or before this date (inclusive)'),
-  ended_after: z.string().optional().describe('Filter on entries ended on or after this date (inclusive)'),
-  ended_before: z.string().optional().describe('Filter on entries ended on or before this date (inclusive)'),
+  started_after: dateTimeFilter('started_after', 'start').optional().describe('Filter on entries started on or after this date (inclusive)'),
+  started_before: dateTimeFilter('started_before', 'end').optional().describe('Filter on entries started on or before this date (inclusive)'),
+  ended_after: dateTimeFilter('ended_after', 'start').optional().describe('Filter on entries ended on or after this date (inclusive)'),
+  ended_before: dateTimeFilter('ended_before', 'end').optional().describe('Filter on entries ended on or before this date (inclusive)'),
   subject: SubjectSchema.optional(),
 }).strict();
 
@@ -71,7 +72,7 @@ export const TimeTrackingUpdateSchema = z.object({
   invoiceable: z.boolean().optional(),
 }).strict();
 
-export type TimeTrackingListFilter = z.infer<typeof TimeTrackingListFilterSchema>;
+export type TimeTrackingListFilter = z.input<typeof TimeTrackingListFilterSchema>;
 export type TimeTrackingAddInput = z.infer<typeof TimeTrackingAddSchema>;
 export type TimeTrackingUpdateInput = z.infer<typeof TimeTrackingUpdateSchema>;
 export type AddSubjectType = (typeof ADD_SUBJECT_TYPES)[number];

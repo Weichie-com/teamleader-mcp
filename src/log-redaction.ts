@@ -1,4 +1,7 @@
 import { createHash } from 'crypto';
+import { appendFile, existsSync } from 'fs';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
 
 // Every line the hosted server logs goes through redactSecrets(). Session ids
 // and tenant/credential UUIDs become a short one-way fingerprint, so lines
@@ -27,4 +30,27 @@ export function redactSecrets(message: string): string {
 export function log(message: string): void {
   const timestamp = new Date().toISOString();
   process.stderr.write(`[${timestamp}] ${redactSecrets(message)}\n`);
+}
+
+/**
+ * File next to laravel.log that receives failed calls, so they are in
+ * storage/logs and not only in the container output. MCP_LOG_FILE overrides
+ * the path; an empty MCP_LOG_FILE switches it off. Off under the test runner.
+ */
+function defaultLogFile(): string | null {
+  if (process.env.MCP_LOG_FILE !== undefined) return process.env.MCP_LOG_FILE || null;
+  if (process.env.VITEST) return null;
+  // dist/log-redaction.js -> <app>/storage/logs
+  const dir = resolve(dirname(fileURLToPath(import.meta.url)), '../../storage/logs');
+  return existsSync(dir) ? resolve(dir, 'mcp.log') : null;
+}
+
+let logFile: string | null | undefined;
+
+export function logToFile(message: string, path: string | null = (logFile ??= defaultLogFile())): void {
+  if (!path) return;
+  const timestamp = new Date().toISOString();
+  appendFile(path, `[${timestamp}] ${redactSecrets(message)}\n`, { mode: 0o640 }, () => {
+    // Logging must never break a request; the stderr line already exists.
+  });
 }

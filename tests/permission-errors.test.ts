@@ -86,6 +86,19 @@ describe('a Teamleader 403', () => {
 
     await expect(
       callTool(server, { scopes: ['tl:billing.read'], actor: { email: 'lotte@weichie.com' } }),
-    ).rejects.toThrow(/Server error/);
+    ).resolves.toEqual({ content: [{ type: 'text', text: 'Teamleader 500: Server error' }], isError: true });
+  });
+
+  it('is audited as tl_403 with the refusal as detail', async () => {
+    const outcomes: Array<{ errorCode: string | null; errorDetail?: string | null }> = [];
+    await callTool(clientThatFails(forbidden), {
+      scopes: ['tl:billing.read'],
+      actor: null,
+      onToolOutcome: (o) => outcomes.push(o),
+    }).catch(() => undefined);
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].errorCode).toBe('tl_403');
+    expect(outcomes[0].errorDetail).toMatch(/^MCP error -32600: Teamleader 403: Teamleader refused this request\. Insufficient permissions\./);
   });
 });

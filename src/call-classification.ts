@@ -14,6 +14,7 @@ export interface CallClassification {
   kind: CallKind;
   success: boolean;
   errorCode: string | null;
+  errorDetail: string | null;
 }
 
 // Requests and notifications defined by the MCP specification.
@@ -51,7 +52,7 @@ export function classifyApiCall(method: string, body: string, httpOk: boolean): 
   const kind = callKind(method);
   const outcome = classifyToolCall(body, httpOk);
   const success = kind === 'probe' || outcome.status === 'ok';
-  return { method: method.slice(0, 191), kind, success, errorCode: outcome.errorCode };
+  return { method: method.slice(0, 191), kind, success, errorCode: outcome.errorCode, errorDetail: success ? null : outcome.errorDetail ?? null };
 }
 
 /** The bare JSON-RPC method of a request body; the first one of a batch. */

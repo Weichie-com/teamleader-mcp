@@ -28,6 +28,7 @@ describe('classifyApiCall', () => {
       kind: 'tool',
       success: false,
       errorCode: 'rpc_-32603',
+      errorDetail: 'Fake failure',
     });
   });
 
@@ -57,6 +58,7 @@ describe('classifyApiCall', () => {
       kind: 'probe',
       success: true,
       errorCode: 'rpc_-32601',
+      errorDetail: null,
     });
   });
 

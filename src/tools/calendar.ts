@@ -11,18 +11,22 @@
 
 import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import { dateTimeFilter } from './date-filter.js';
 
 // Zod schemas for validation
 export const EventsListFilterSchema = z.object({
-  from: z.string().optional().describe('Start date (ISO 8601)'),
-  to: z.string().optional().describe('End date (ISO 8601)'),
+  from: dateTimeFilter('from', 'start').optional().describe('Start of the period (date or ISO 8601 datetime)'),
+  to: dateTimeFilter('to', 'end').optional().describe('End of the period (date or ISO 8601 datetime)'),
   contact_id: z.string().uuid().optional().describe('Filter by linked contact'),
   company_id: z.string().uuid().optional().describe('Filter by linked company'),
   deal_id: z.string().uuid().optional().describe('Filter by linked deal'),
   user_id: z.string().uuid().optional().describe('Filter by user/attendee'),
   ids: z.array(z.string().uuid()).optional().describe('Filter by specific event IDs'),
   done: z.boolean().optional().describe('Filter by completion status'),
-}).strict();
+}).strict().refine(
+  (f) => [f.contact_id, f.company_id, f.deal_id].filter(Boolean).length <= 1,
+  { message: 'Teamleader filters events on one link only: pass at most one of contact_id, company_id or deal_id' },
+);
 
 export const EventCreateSchema = z.object({
   title: z.string().min(1).describe('Event title'),
@@ -37,7 +41,7 @@ export const EventCreateSchema = z.object({
   deal_ids: z.array(z.string().uuid()).optional().describe('Linked deal IDs'),
 }).strict();
 
-export type EventsListFilter = z.infer<typeof EventsListFilterSchema>;
+export type EventsListFilter = z.input<typeof EventsListFilterSchema>;
 export type EventCreateInput = z.infer<typeof EventCreateSchema>;
 
 // API Response types
@@ -84,8 +88,11 @@ export async function listEvents(
   // Map our filter to Teamleader's expected format
   const apiFilter: Record<string, unknown> = {};
 
+  // Teamleader returns events overlapping the period: one that ends after
+  // its start and starts before its end. Unknown filter names are silently
+  // ignored by Teamleader, so these must be exactly ends_after/starts_before.
   if (validatedFilter.from) {
-    apiFilter.starts_after = validatedFilter.from;
+    apiFilter.ends_after = validatedFilter.from;
   }
   if (validatedFilter.to) {
     apiFilter.starts_before = validatedFilter.to;
@@ -100,19 +107,13 @@ export async function listEvents(
     apiFilter.done = validatedFilter.done;
   }
 
-  // Links filter (contact, company, deal)
-  if (validatedFilter.contact_id || validatedFilter.company_id || validatedFilter.deal_id) {
-    const links: Record<string, string>[] = [];
-    if (validatedFilter.contact_id) {
-      links.push({ type: 'contact', id: validatedFilter.contact_id });
-    }
-    if (validatedFilter.company_id) {
-      links.push({ type: 'company', id: validatedFilter.company_id });
-    }
-    if (validatedFilter.deal_id) {
-      links.push({ type: 'deal', id: validatedFilter.deal_id });
-    }
-    apiFilter.link = links;
+  // link is a single { type, id } object, not a list.
+  if (validatedFilter.contact_id) {
+    apiFilter.link = { type: 'contact', id: validatedFilter.contact_id };
+  } else if (validatedFilter.company_id) {
+    apiFilter.link = { type: 'company', id: validatedFilter.company_id };
+  } else if (validatedFilter.deal_id) {
+    apiFilter.link = { type: 'deal', id: validatedFilter.deal_id };
   }
 
   if (Object.keys(apiFilter).length > 0) {

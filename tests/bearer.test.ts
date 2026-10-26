@@ -78,6 +78,7 @@ describe('classifyToolCall', () => {
     expect(classifyToolCall(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32602 } }), true)).toEqual({
       status: 'error',
       errorCode: 'rpc_-32602',
+      errorDetail: null,
     });
   });
 });
@@ -113,6 +114,7 @@ describe('classifyToolResult', () => {
     expect(classifyToolResult({ isError: true, content: [{ type: 'text', text: 'Teamleader said no' }] })).toEqual({
       status: 'error',
       errorCode: 'tool_error',
+      errorDetail: 'Teamleader said no',
     });
   });
 });

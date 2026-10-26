@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { TeamleaderClient, TeamleaderApiError } from './client/teamleader.js';
 import { TokenManager } from './auth/token-manager.js';
 import { AuditOutcome, classifyToolResult } from './auth/bearer.js';
+import { errorDetail, teamleaderErrorText } from './error-detail.js';
 import * as calendar from './tools/calendar.js';
 import * as contacts from './tools/contacts.js';
 import * as companies from './tools/companies.js';
@@ -52,13 +53,13 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        from: { type: 'string', description: 'Start datetime (full ISO 8601 with timezone, e.g., 2026-02-01T00:00:00+01:00)' },
-        to: { type: 'string', description: 'End datetime (full ISO 8601 with timezone, e.g., 2026-02-28T23:59:59+01:00)' },
+        from: { type: 'string', description: 'Start of the period: a date (2026-02-01, taken as 00:00 Belgian time) or an ISO 8601 datetime (2026-02-01T09:00:00+01:00). Returns events that end after it.' },
+        to: { type: 'string', description: 'End of the period: a date (2026-02-28, taken as 23:59:59 Belgian time) or an ISO 8601 datetime. Returns events that start before it.' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Filter by specific event UUIDs' },
         done: { type: 'boolean', description: 'Filter by completion status' },
-        contact_id: { type: 'string', description: 'Filter by linked contact UUID' },
-        company_id: { type: 'string', description: 'Filter by linked company UUID' },
-        deal_id: { type: 'string', description: 'Filter by linked deal UUID' },
+        contact_id: { type: 'string', description: 'Filter by linked contact UUID (use only one of contact_id, company_id, deal_id)' },
+        company_id: { type: 'string', description: 'Filter by linked company UUID (use only one of contact_id, company_id, deal_id)' },
+        deal_id: { type: 'string', description: 'Filter by linked deal UUID (use only one of contact_id, company_id, deal_id)' },
         user_id: { type: 'string', description: 'Filter by attendee user UUID' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
@@ -1871,6 +1872,8 @@ export interface ScopeContext {
    * null = calling with the company-wide token.
    */
   actor?: { email: string | null } | null;
+  /** Called once per tools/call, as soon as the handler starts on it. */
+  onToolStart?: (requestId: string | number) => void;
   /** Called once per tools/call, as soon as the handler has an outcome. */
   onToolOutcome?: (outcome: ToolOutcome) => void;
 }
@@ -1941,7 +1944,10 @@ export function createServer(
       // Retrying cannot help, so say whose rights fell short and who can
       // change it, instead of relaying a bare API error.
       if (error instanceof TeamleaderApiError && error.status === 403) {
-        throw new McpError(ErrorCode.InvalidRequest, permissionMessage(error));
+        const refusal = new McpError(ErrorCode.InvalidRequest, `Teamleader 403: ${permissionMessage(error)}`);
+        // Lets the audit log record it as tl_403 rather than as a protocol error.
+        (refusal as McpError & { teamleaderStatus?: number }).teamleaderStatus = 403;
+        throw refusal;
       }
 
       throw error;
@@ -3028,6 +3034,7 @@ export function createServer(
   // after transport.handleRequest() has already returned.
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const startedAt = Date.now();
+    context.onToolStart?.(extra.requestId);
     const report = (outcome: AuditOutcome) =>
       context.onToolOutcome?.({ toolName: request.params.name, requestId: extra.requestId, responseMs: Date.now() - startedAt, ...outcome });
     try {
@@ -3035,12 +3042,30 @@ export function createServer(
       report(classifyToolResult(result));
       return result;
     } catch (error) {
-      report({ status: 'error', errorCode: `rpc_${error instanceof McpError ? error.code : ErrorCode.InternalError}` });
+      // A refusal or failure from Teamleader is a tool result the assistant can
+      // read and act on, not an internal error of this server.
+      if (error instanceof TeamleaderApiError) {
+        const text = teamleaderErrorText(error);
+        report({ status: 'error', errorCode: `tl_${error.status}`, errorDetail: errorDetail(text) });
+        return { content: [{ type: 'text', text }], isError: true };
+      }
+      const teamleaderStatus = (error as { teamleaderStatus?: number } | null)?.teamleaderStatus;
+      const errorCode = teamleaderStatus
+        ? `tl_${teamleaderStatus}`
+        : `rpc_${error instanceof McpError ? error.code : ErrorCode.InternalError}`;
+      report({ status: 'error', errorCode, errorDetail: errorDetail(describeError(error)) });
       throw error;
     }
   });
 
   return server;
+}
+
+/** Message of a thrown error for the audit log; the class name says what kind it was. */
+function describeError(error: unknown): string {
+  if (error instanceof McpError) return error.message;
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  return String(error);
 }
 
 export async function startServer(tokenManager: TokenManager): Promise<void> {
