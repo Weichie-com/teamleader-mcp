@@ -1523,6 +1523,17 @@ export const TOOLS = [
       required: ['name', 'subject_type', 'subject_id', 'content_base64'],
     },
   },
+  {
+    name: 'teamleader_file_delete',
+    description: 'Permanently delete one file by its id. This cannot be undone: the file is removed from Teamleader for every user. Takes a single file id, no bulk delete. Use teamleader_files_list or teamleader_file_info first to confirm you have the right file.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'UUID of the file to delete (required)' },
+      },
+      required: ['id'],
+    },
+  },
   // ============================================================================
   // USERS, TEAMS & DEPARTMENTS TOOLS
   // ============================================================================
@@ -2782,6 +2793,11 @@ export function createServer(
         case 'teamleader_file_upload': {
           const result = await files.uploadFile(client, args as files.FileUploadInput);
           return { content: [{ type: 'text', text: JSON.stringify({ uploaded: true, ...result }, null, 2) }] };
+        }
+        case 'teamleader_file_delete': {
+          const { id } = args as { id: string };
+          const result = await files.deleteFile(client, { id });
+          return { content: [{ type: 'text', text: JSON.stringify({ deleted: true, ...result }, null, 2) }] };
         }
         case 'teamleader_file_download': {
           const { id } = args as { id: string };

@@ -6,6 +6,7 @@
  * - POST files.info     - Get metadata for a single file
  * - POST files.download - Request a temporary download URL for a file
  * - POST files.upload   - Request an upload location, then POST the raw bytes to it
+ * - POST files.delete   - Permanently delete a single file
  */
 
 import { z } from 'zod';
@@ -55,6 +56,14 @@ export const FileDownloadSchema = z
   .strict();
 
 export type FileDownloadInput = z.infer<typeof FileDownloadSchema>;
+
+export const FileDeleteSchema = z
+  .object({
+    id: z.string().uuid().describe('The UUID of the file to delete'),
+  })
+  .strict();
+
+export type FileDeleteInput = z.infer<typeof FileDeleteSchema>;
 
 // files.upload accepts fewer subject types than files.list.
 export const FILE_UPLOAD_SUBJECT_TYPES = [
@@ -195,4 +204,18 @@ export async function uploadFile(
   await client.uploadToLocation(link.data.location, bytes);
 
   return { name: validated.name, subject, size: bytes.length };
+}
+
+/**
+ * Permanently delete a single file. Teamleader answers 204 No Content.
+ */
+export async function deleteFile(
+  client: TeamleaderClient,
+  input: FileDeleteInput
+): Promise<{ id: string }> {
+  const validated = FileDeleteSchema.parse(input);
+
+  await client.request('files.delete', { id: validated.id });
+
+  return { id: validated.id };
 }
