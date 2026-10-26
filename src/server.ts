@@ -140,13 +140,13 @@ export const TOOLS = [
       properties: {
         term: { type: 'string', description: 'Search term (name, email, phone)' },
         name: { type: 'string', description: 'Search by name (first or last)' },
-        email: { type: 'string', description: 'Search by email address' },
+        email: { type: 'string', description: 'Exact primary email address of the contact' },
         company_id: { type: 'string', description: 'Filter by linked company UUID' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Filter by tags' },
         status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Filter by specific contact UUIDs' },
         updated_since: { type: 'string', description: 'Filter by update date (ISO 8601)' },
-        sort_by: { type: 'string', enum: ['added_at', 'updated_at'], description: 'Sort field' },
+        sort_by: { type: 'string', enum: ['added_at', 'name', 'updated_at'], description: 'Sort field' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
@@ -363,7 +363,7 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_deals_list',
-    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, or phase. Supports sorting and pagination. Use updated_since with sort_by=updated_at for incremental sync.',
+    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, phase, or last activity (updated_since). Teamleader only sorts deals on created_at or weighted_value; sorting on updated_at is not supported by the API.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -373,8 +373,8 @@ export const TOOLS = [
         customer_id: { type: 'string', description: 'Customer UUID' },
         phase_id: { type: 'string', description: 'Filter by deal phase UUID' },
         responsible_user_id: { type: 'string', description: 'Filter by responsible user UUID' },
-        updated_since: { type: 'string', description: 'ISO8601 timestamp. Returns deals updated at or after this moment. Combine with sort_by=updated_at for incremental sync.' },
-        sort_by: { type: 'string', enum: ['created_at', 'updated_at', 'weighted_value'], description: 'Sort field' },
+        updated_since: { type: 'string', description: 'ISO8601 timestamp (e.g. 2026-10-01T00:00:00+00:00). Returns deals with activity at or after this moment (inclusive).' },
+        sort_by: { type: 'string', enum: ['created_at', 'weighted_value'], description: 'Sort field (Teamleader supports only these two)' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
@@ -1096,21 +1096,22 @@ export const TOOLS = [
   {
     name: 'teamleader_email_track',
     description:
-      'Log (track) an email that was already sent through another channel (Outlook, Gmail, etc.) into Teamleader Focus, linked to a contact/company/deal/project. IMPORTANT: this does NOT send the email — Teamleader Focus does not expose an outbound email-sending API. Use this tool only to record a message that has already been delivered elsewhere.',
+      'Log (track) an email that was already sent through another channel (Outlook, Gmail, etc.) into Teamleader Focus, linked to a contact, company, deal, quotation, invoice or project. IMPORTANT: this does NOT send the email; Teamleader Focus has no outbound email API. Teamleader stores a title and HTML content only; from, to, cc and sent_at are written as a header line at the top of the content.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject: { type: 'string', description: 'Email subject' },
+        subject: { type: 'string', description: 'Email subject line (stored as the title)' },
         body: { type: 'string', description: 'Email body (HTML supported)' },
-        from: { type: 'string', description: 'Sender email address' },
-        to: { type: 'array', items: { type: 'string' }, description: 'Recipient email addresses' },
-        cc: { type: 'array', items: { type: 'string' }, description: 'CC email addresses' },
-        bcc: { type: 'array', items: { type: 'string' }, description: 'BCC email addresses' },
-        sent_at: { type: 'string', description: 'When the email was sent (ISO 8601)' },
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'nextgenProject'], description: 'Entity type to link to' },
+        from: { type: 'string', description: 'Sender email address (optional)' },
+        to: { type: 'array', items: { type: 'string' }, description: 'Recipient email addresses (optional)' },
+        cc: { type: 'array', items: { type: 'string' }, description: 'CC email addresses (optional)' },
+        bcc: { type: 'array', items: { type: 'string' }, description: 'BCC email addresses (optional)' },
+        sent_at: { type: 'string', description: 'When the email was sent (ISO 8601, optional)' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Teamleader file UUIDs already attached to the same entity (optional)' },
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'invoice', 'creditNote', 'subscription', 'product', 'quotation', 'nextgenProject'], description: 'Entity type to link to' },
         subject_id: { type: 'string', description: 'Entity UUID to link to' },
       },
-      required: ['subject', 'body', 'from', 'to', 'subject_type', 'subject_id'],
+      required: ['body', 'subject_type', 'subject_id'],
     },
   },
   {
@@ -1507,6 +1508,21 @@ export const TOOLS = [
     },
   },
 
+  {
+    name: 'teamleader_file_upload',
+    description: 'Upload a file (e.g. a quotation PDF) and attach it to a deal, contact, company, invoice, credit note, project or ticket. Pass the file content base64 encoded (max 10 MB).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'File name including extension, e.g. Offerte 2026-042.pdf' },
+        subject_type: { type: 'string', enum: ['company', 'contact', 'deal', 'invoice', 'creditNote', 'nextgenProject', 'ticket'], description: 'Entity type to attach the file to' },
+        subject_id: { type: 'string', description: 'Entity UUID to attach the file to' },
+        folder: { type: 'string', description: 'Folder name (optional, defaults to General)' },
+        content_base64: { type: 'string', description: 'File content, base64 encoded' },
+      },
+      required: ['name', 'subject_type', 'subject_id', 'content_base64'],
+    },
+  },
   // ============================================================================
   // USERS, TEAMS & DEPARTMENTS TOOLS
   // ============================================================================
@@ -1700,20 +1716,21 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_tasks_list',
-    description: 'List standalone tasks. Can filter by assignee, customer, status, or due date.',
+    description: 'List standalone tasks. Can filter by assignee, customer, completion, or due date range. Teamleader tasks are either open or completed; there is no other status.',
     inputSchema: {
       type: 'object',
       properties: {
-        term: { type: 'string', description: 'Search term' },
-        assignee_id: { type: 'string', description: 'Filter by assignee user UUID' },
+        term: { type: 'string', description: 'Searches for a term in the task description' },
+        assignee_id: { type: 'string', description: 'Tasks assigned to this user UUID (or to one of their teams)' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
         customer_id: { type: 'string', description: 'Customer UUID' },
-        status: { type: 'string', enum: ['to_do', 'in_progress', 'done', 'blocked'], description: 'Filter by status' },
-        due_date_before: { type: 'string', description: 'Due before date (YYYY-MM-DD)' },
-        due_date_after: { type: 'string', description: 'Due after date (YYYY-MM-DD)' },
+        completed: { type: 'boolean', description: 'true = only completed tasks, false = only open tasks' },
+        status: { type: 'string', enum: ['to_do', 'done'], description: 'Alias for completed: to_do = open, done = completed' },
+        due_from: { type: 'string', description: 'Tasks due on or after this date (YYYY-MM-DD)' },
+        due_by: { type: 'string', description: 'Tasks due on or before this date (YYYY-MM-DD)' },
         page_size: { type: 'number', description: 'Results per page (default: 20)' },
         page_number: { type: 'number', description: 'Page number (default: 1)' },
-        sort_by: { type: 'string', description: 'Field to sort by' },
+        sort_by: { type: 'string', enum: ['created_at', 'due_on'], description: 'Field to sort by' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
       },
     },
@@ -1731,17 +1748,23 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_task_create',
-    description: 'Create a new standalone task.',
+    description: 'Create a new standalone task. A task can be linked to a customer (contact or company) and, in addition, to a deal, project, milestone or ticket.',
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Task title (required)' },
         description: { type: 'string', description: 'Task description' },
         due_on: { type: 'string', description: 'Due date (YYYY-MM-DD)' },
-        assignee_type: { type: 'string', enum: ['user'], description: 'Assignee type' },
-        assignee_id: { type: 'string', description: 'Assignee user UUID' },
+        assignee_type: { type: 'string', enum: ['user', 'team'], description: 'Assignee type' },
+        assignee_id: { type: 'string', description: 'Assignee user or team UUID' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
         customer_id: { type: 'string', description: 'Customer UUID' },
+        deal_id: { type: 'string', description: 'Deal UUID to link the task to' },
+        project_id: { type: 'string', description: 'Project UUID (new projects module) to link the task to' },
+        milestone_id: { type: 'string', description: 'Milestone UUID (legacy projects module) to link the task to' },
+        ticket_id: { type: 'string', description: 'Ticket UUID to link the task to' },
+        work_type_id: { type: 'string', description: 'Work type UUID' },
+        estimated_duration_minutes: { type: 'number', description: 'Estimated duration in minutes' },
       },
       required: ['title'],
     },
@@ -2057,7 +2080,8 @@ export function createServer(
           const { sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
           const filter = rest as contacts.ContactsListFilter;
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
-          const result = await contacts.listContacts(client, filter, page);
+          const sort = sort_by ? [{ field: sort_by as 'added_at' | 'name' | 'updated_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const result = await contacts.listContacts(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_contact_info': {
@@ -2143,7 +2167,10 @@ export function createServer(
             filter.customer = { type: customer_type as 'contact' | 'company', id: customer_id as string };
           }
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
-          const sort = sort_by ? [{ field: sort_by as 'created_at' | 'updated_at' | 'weighted_value', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          if (sort_by && !deals.DEAL_SORT_FIELDS.includes(sort_by as deals.DealSortField)) {
+            throw new Error(`Unsupported sort field "${String(sort_by)}" for deals. Teamleader only sorts deals on: ${deals.DEAL_SORT_FIELDS.join(', ')}. Use updated_since to get recently changed deals.`);
+          }
+          const sort = sort_by ? [{ field: sort_by as deals.DealSortField, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
           const result = await deals.listDeals(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
@@ -2752,6 +2779,10 @@ export function createServer(
           const result = await files.fileInfo(client, { id });
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
+        case 'teamleader_file_upload': {
+          const result = await files.uploadFile(client, args as files.FileUploadInput);
+          return { content: [{ type: 'text', text: JSON.stringify({ uploaded: true, ...result }, null, 2) }] };
+        }
         case 'teamleader_file_download': {
           const { id } = args as { id: string };
           const result = await files.downloadFile(client, { id });
@@ -2905,17 +2936,8 @@ export function createServer(
         // TASKS TOOLS (standalone)
         // =====================================================================
         case 'teamleader_tasks_list': {
-          const { sort_by, sort_order, page_size, page_number, customer_type, customer_id, assignee_id, ...rest } = args as Record<string, unknown>;
-          const filter: Record<string, unknown> = { ...rest };
-          if (customer_type && customer_id) {
-            filter.customer = { type: customer_type, id: customer_id };
-          }
-          if (assignee_id) {
-            filter.assignee_id = assignee_id;
-          }
-          const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
-          const sort = sort_by ? [{ field: sort_by as string, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
-          const result = await tasks.listTasks(client, filter as tasks.TasksListFilter, page, sort);
+          const { filter, page, sort } = tasks.buildTasksListArgs(args as Record<string, unknown>);
+          const result = await tasks.listTasks(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_task_info': {
@@ -2924,8 +2946,11 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_task_create': {
-          const { assignee_type, assignee_id, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const { assignee_type, assignee_id, customer_type, customer_id, estimated_duration_minutes, ...rest } = args as Record<string, unknown>;
           const input: Record<string, unknown> = { ...rest };
+          if (estimated_duration_minutes !== undefined) {
+            input.estimated_duration = { unit: 'min', value: estimated_duration_minutes };
+          }
           if (assignee_type && assignee_id) {
             input.assignee = { type: assignee_type, id: assignee_id };
           }

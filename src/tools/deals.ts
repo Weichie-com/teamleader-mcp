@@ -100,6 +100,10 @@ export const DealUpdateSchema = z.object({
 }).strict();
 
 export type DealsListFilter = z.infer<typeof DealsListFilterSchema>;
+
+// deals.list only accepts these sort fields; updated_at gives "The sorting field is invalid".
+export const DEAL_SORT_FIELDS = ['created_at', 'weighted_value'] as const;
+export type DealSortField = typeof DEAL_SORT_FIELDS[number];
 export type DealCreateInput = z.infer<typeof DealCreateSchema>;
 export type DealUpdateInput = z.infer<typeof DealUpdateSchema>;
 
@@ -198,7 +202,7 @@ export async function listDeals(
   client: TeamleaderClient,
   filter: DealsListFilter = {},
   page?: { size?: number; number?: number },
-  sort?: Array<{ field: 'created_at' | 'updated_at' | 'weighted_value'; order?: 'asc' | 'desc' }>,
+  sort?: Array<{ field: DealSortField; order?: 'asc' | 'desc' }>,
   includes?: string[]
 ): Promise<ApiResponse<Deal[]>> {
   const validatedFilter = DealsListFilterSchema.parse(filter);

@@ -156,6 +156,7 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_files_list: { group: 'files', mode: 'read' },
   teamleader_file_info: { group: 'files', mode: 'read' },
   teamleader_file_download: { group: 'files', mode: 'read' },
+  teamleader_file_upload: { group: 'files', mode: 'write' },
 
   // Admin / org
   teamleader_users_list: { group: 'admin', mode: 'read' },

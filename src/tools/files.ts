@@ -5,10 +5,7 @@
  * - POST files.list     - List files attached to a subject
  * - POST files.info     - Get metadata for a single file
  * - POST files.download - Request a temporary download URL for a file
- *
- * Note: files.upload is intentionally not implemented. It is a two-step
- * flow (request an upload URL, then PUT the raw bytes) that needs a binary
- * source the MCP cannot provide from a chat context. Parked until requested.
+ * - POST files.upload   - Request an upload location, then POST the raw bytes to it
  */
 
 import { z } from 'zod';
@@ -58,6 +55,32 @@ export const FileDownloadSchema = z
   .strict();
 
 export type FileDownloadInput = z.infer<typeof FileDownloadSchema>;
+
+// files.upload accepts fewer subject types than files.list.
+export const FILE_UPLOAD_SUBJECT_TYPES = [
+  'company',
+  'contact',
+  'deal',
+  'invoice',
+  'creditNote',
+  'nextgenProject',
+  'ticket',
+] as const;
+
+// Base64 inflates by a third; 10 MB of file content stays well inside request limits.
+export const FILE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+export const FileUploadSchema = z
+  .object({
+    name: z.string().min(1).describe('File name including extension, e.g. Offerte 2026-042.pdf'),
+    subject_type: z.enum(FILE_UPLOAD_SUBJECT_TYPES).describe('Entity type to attach the file to'),
+    subject_id: z.string().uuid().describe('Entity UUID to attach the file to'),
+    folder: z.string().optional().describe('Folder name; defaults to General'),
+    content_base64: z.string().min(1).describe('File content, base64 encoded'),
+  })
+  .strict();
+
+export type FileUploadInput = z.infer<typeof FileUploadSchema>;
 
 // ============================================================================
 // RESPONSE TYPES
@@ -136,4 +159,40 @@ export async function downloadFile(
   const validated = FileDownloadSchema.parse(input);
 
   return client.request<FileDownloadLink>('files.download', { id: validated.id });
+}
+
+/**
+ * Upload a file and attach it to a subject. Teamleader returns a temporary
+ * location for the first call; the bytes are then POSTed there as a raw body.
+ */
+export async function uploadFile(
+  client: TeamleaderClient,
+  input: FileUploadInput
+): Promise<{ name: string; subject: { type: string; id: string }; size: number }> {
+  const validated = FileUploadSchema.parse(input);
+
+  const cleaned = validated.content_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) {
+    throw new Error('content_base64 is not valid base64');
+  }
+  const bytes = Uint8Array.from(Buffer.from(cleaned, 'base64'));
+  if (bytes.length === 0) {
+    throw new Error('content_base64 decodes to an empty file');
+  }
+  if (bytes.length > FILE_UPLOAD_MAX_BYTES) {
+    throw new Error(`File is ${bytes.length} bytes; the maximum is ${FILE_UPLOAD_MAX_BYTES} bytes`);
+  }
+
+  const subject = { type: validated.subject_type, id: validated.subject_id };
+  const body: Record<string, unknown> = { name: validated.name, subject };
+  if (validated.folder) body.folder = validated.folder;
+
+  const link = await client.request<FileDownloadLink>('files.upload', body);
+  if (!link.data?.location) {
+    throw new Error('Teamleader did not return an upload location');
+  }
+
+  await client.uploadToLocation(link.data.location, bytes);
+
+  return { name: validated.name, subject, size: bytes.length };
 }

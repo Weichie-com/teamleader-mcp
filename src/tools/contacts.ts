@@ -86,7 +86,8 @@ export interface Contact {
 export async function listContacts(
   client: TeamleaderClient,
   filter: ContactsListFilter = {},
-  page?: { size?: number; number?: number }
+  page?: { size?: number; number?: number },
+  sort?: Array<{ field: 'added_at' | 'name' | 'updated_at'; order?: 'asc' | 'desc' }>
 ): Promise<ApiResponse<Contact[]>> {
   const validatedFilter = ContactsListFilterSchema.parse(filter);
   
@@ -104,7 +105,9 @@ export async function listContacts(
       apiFilter.term = validatedFilter.term;
     }
     if (validatedFilter.email) {
-      apiFilter.email = validatedFilter.email;
+      // contacts.list expects filter.email as { type, email }; a bare string
+      // fails with "type must be present". Teamleader only supports 'primary'.
+      apiFilter.email = { type: 'primary', email: validatedFilter.email };
     }
     if (validatedFilter.company_id) {
       apiFilter.company_id = validatedFilter.company_id;
@@ -132,6 +135,10 @@ export async function listContacts(
       size: page.size || 20,
       number: page.number || 1,
     };
+  }
+
+  if (sort) {
+    body.sort = sort;
   }
   
   return client.request<Contact[]>('contacts.list', body);

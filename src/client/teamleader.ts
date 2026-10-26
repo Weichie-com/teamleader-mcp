@@ -153,6 +153,41 @@ export class TeamleaderClient {
   }
 
   /**
+   * Send raw bytes to a temporary upload location returned by files.upload.
+   * Only Teamleader hosts are accepted so the bearer token never leaves Teamleader.
+   */
+  async uploadToLocation(location: string, bytes: Uint8Array): Promise<void> {
+    const url = new URL(location);
+    if (url.protocol !== 'https:' || !(url.hostname === 'teamleader.eu' || url.hostname.endsWith('.teamleader.eu'))) {
+      throw new Error(`Refusing to upload to unexpected location host "${url.hostname}"`);
+    }
+    const fetchFn = this.config.fetch || fetch;
+
+    const response = await fetchFn(url.toString(), {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${this.config.accessToken}`,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: bytes,
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      let message = `File upload failed with HTTP ${response.status}`;
+      let errors: ApiError['errors'] = [];
+      try {
+        const data = JSON.parse(text) as ApiError;
+        errors = data.errors || [];
+        if (errors[0]?.title) message = errors[0].title;
+      } catch {
+        // non-JSON error body
+      }
+      throw new TeamleaderApiError(message, response.status, errors);
+    }
+  }
+
+  /**
    * Update the access token (after refresh)
    */
   setAccessToken(token: string): void {

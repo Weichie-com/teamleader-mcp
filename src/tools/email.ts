@@ -18,16 +18,30 @@ import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
 
 // Email tracking schemas
+// emailTracking.create takes { subject: { type, id }, title, content, attachments }.
+// In the API "subject" is the linked entity, not the email subject line.
+export const EMAIL_TRACKING_SUBJECT_TYPES = [
+  'contact',
+  'company',
+  'deal',
+  'invoice',
+  'creditNote',
+  'subscription',
+  'product',
+  'quotation',
+  'nextgenProject',
+] as const;
+
 export const EmailTrackingCreateSchema = z.object({
-  subject: z.string().describe('Email subject'),
+  subject: z.string().optional().describe('Email subject line (stored as the tracking title)'),
   body: z.string().describe('Email body (HTML supported)'),
-  from: z.string().email().describe('Sender email address'),
-  to: z.array(z.string().email()).describe('Recipient email addresses'),
-  cc: z.array(z.string().email()).optional().describe('CC recipients'),
-  bcc: z.array(z.string().email()).optional().describe('BCC recipients'),
-  sent_at: z.string().optional().describe('When the email was sent (ISO 8601)'),
-  // Link to Teamleader entity
-  subject_type: z.enum(['contact', 'company', 'deal', 'nextgenProject']).describe('Type of linked entity'),
+  from: z.string().email().optional().describe('Sender email address (added to the logged content)'),
+  to: z.array(z.string().email()).optional().describe('Recipient email addresses (added to the logged content)'),
+  cc: z.array(z.string().email()).optional().describe('CC recipients (added to the logged content)'),
+  bcc: z.array(z.string().email()).optional().describe('BCC recipients (added to the logged content)'),
+  sent_at: z.string().optional().describe('When the email was sent (added to the logged content)'),
+  attachments: z.array(z.string().uuid()).optional().describe('Teamleader file UUIDs; files must be attached to the same subject'),
+  subject_type: z.enum(EMAIL_TRACKING_SUBJECT_TYPES).describe('Type of linked entity'),
   subject_id: z.string().uuid().describe('ID of linked entity'),
 }).strict();
 
@@ -70,30 +84,39 @@ export async function trackEmail(
   input: EmailTrackingCreateInput
 ): Promise<CreateResponse> {
   const validated = EmailTrackingCreateSchema.parse(input);
-  
+
+  // Teamleader has no fields for sender, recipients or send date, so they are
+  // kept as a short header above the body instead of being dropped.
+  const header: string[] = [];
+  if (validated.from) header.push(`From: ${validated.from}`);
+  if (validated.to && validated.to.length > 0) header.push(`To: ${validated.to.join(', ')}`);
+  if (validated.cc && validated.cc.length > 0) header.push(`Cc: ${validated.cc.join(', ')}`);
+  if (validated.bcc && validated.bcc.length > 0) header.push(`Bcc: ${validated.bcc.join(', ')}`);
+  if (validated.sent_at) header.push(`Sent: ${validated.sent_at}`);
+  const content = header.length > 0
+    ? `<p>${header.map(escapeHtml).join('<br>')}</p>${validated.body}`
+    : validated.body;
+
   const body: Record<string, unknown> = {
-    subject: validated.subject,
-    body: validated.body,
-    from: validated.from,
-    to: validated.to,
-    // Link to Teamleader entity
-    linked_subject: {
+    subject: {
       type: validated.subject_type,
       id: validated.subject_id,
     },
+    content,
   };
-  
-  if (validated.cc && validated.cc.length > 0) {
-    body.cc = validated.cc;
+
+  if (validated.subject) {
+    body.title = validated.subject;
   }
-  if (validated.bcc && validated.bcc.length > 0) {
-    body.bcc = validated.bcc;
+  if (validated.attachments && validated.attachments.length > 0) {
+    body.attachments = validated.attachments;
   }
-  if (validated.sent_at) {
-    body.sent_at = validated.sent_at;
-  }
-  
+
   return client.create('emailTracking.create', body);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /**
