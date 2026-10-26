@@ -29,6 +29,7 @@ import {
 import { TokenRefresher, type TokenSubject } from './auth/token-refresh.js';
 import { createMysqlTokenStore } from './auth/token-store.js';
 import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
+import { classifyApiCall, chunkToBuffer, rpcMethodOf, type CallClassification } from './call-classification.js';
 
 // =============================================================================
 // Configuration
@@ -235,17 +236,18 @@ async function logApiCall(
   tenantId: string,
   tool: string,
   responseTimeMs: number,
-  success: boolean,
+  call: CallClassification,
   // Who to name in the log line. The bearer endpoint passes a credential
   // reference so no tenant UUID ends up in the logs.
   logSubject: string = `tenant ${tenantId}`
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
   await pool.execute(
-    'INSERT INTO api_calls (tenant_id, tool, response_time_ms, success, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [tenantId, tool, responseTimeMs, success ? 1 : 0, now, now]
+    'INSERT INTO api_calls (tenant_id, tool, method, kind, response_time_ms, success, error_code, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [tenantId, tool, call.method, call.kind, responseTimeMs, call.success ? 1 : 0, call.errorCode, now, now]
   );
-  log(`API call logged: ${tool} (${responseTimeMs}ms, ${success ? 'ok' : 'fail'}) for ${logSubject}`);
+  const outcome = call.success ? 'ok' : `fail ${call.errorCode ?? ''}`.trim();
+  log(`API call logged: ${tool} [${call.kind}] (${responseTimeMs}ms, ${outcome}) for ${logSubject}`);
 }
 
 /**
@@ -447,56 +449,19 @@ function interceptResponse(res: Response): () => string {
 
   res.write = function (chunk: any, ...args: any[]): boolean {
     if (chunk) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      chunks.push(chunkToBuffer(chunk, args[0]));
     }
     return originalWrite(chunk, ...args);
   } as any;
 
   res.end = function (chunk?: any, ...args: any[]): any {
     if (chunk) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      chunks.push(chunkToBuffer(chunk, args[0]));
     }
     return originalEnd(chunk, ...args);
   } as any;
 
   return () => Buffer.concat(chunks).toString('utf8');
-}
-
-/**
- * Parse the captured SSE response body for JSON-RPC errors.
- * Checks for: JSON-RPC "error" field, or MCP tool result "isError: true".
- * Returns true if the response indicates success, false if an error was detected.
- */
-function detectSuccessFromBody(body: string, method: string | null): boolean {
-  // Only inspect tools/call responses for isError
-  // For other methods, rely on HTTP status
-  try {
-    // SSE format: lines like "data: {json}\n"
-    const dataLines = body.split('\n').filter((line) => line.startsWith('data: '));
-    for (const line of dataLines) {
-      const jsonStr = line.slice(6); // Remove "data: " prefix
-      if (!jsonStr.trim()) continue;
-
-      try {
-        const parsed = JSON.parse(jsonStr);
-
-        // JSON-RPC error response (protocol-level error)
-        if (parsed.error && typeof parsed.error === 'object') {
-          return false;
-        }
-
-        // MCP tool result with isError flag
-        if (parsed.result && parsed.result.isError === true) {
-          return false;
-        }
-      } catch {
-        // Not valid JSON, skip this line
-      }
-    }
-  } catch {
-    // If parsing fails entirely, assume success (don't break logging)
-  }
-  return true;
 }
 
 /**
@@ -656,10 +621,8 @@ async function createApp(): Promise<express.Application> {
           if (methodName) {
             const elapsed = Date.now() - startTime;
             const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-            const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
-            const success = httpOk && bodyOk;
             try {
-              await logApiCall(tenant.id, methodName, elapsed, success);
+              await logApiCall(tenant.id, methodName, elapsed, classifyRequest(req.body, getBody(), httpOk));
               if (isToolsCall(req.body)) {
                 await incrementCallCount(tenant.id);
               }
@@ -753,10 +716,8 @@ async function createApp(): Promise<express.Application> {
       if (methodName) {
         const elapsed = Date.now() - startTime;
         const httpOk = res.statusCode >= 200 && res.statusCode < 400;
-        const bodyOk = httpOk ? detectSuccessFromBody(getBody(), methodName) : false;
-        const success = httpOk && bodyOk;
         try {
-          await logApiCall(tenant.id, methodName, elapsed, success);
+          await logApiCall(tenant.id, methodName, elapsed, classifyRequest(req.body, getBody(), httpOk));
           if (isToolsCall(req.body)) {
             await incrementCallCount(tenant.id);
           }
@@ -769,7 +730,7 @@ async function createApp(): Promise<express.Application> {
       if (methodName && tenant) {
         const elapsed = Date.now() - startTime;
         try {
-          await logApiCall(tenant.id, methodName, elapsed, false);
+          await logApiCall(tenant.id, methodName, elapsed, classifyRequest(req.body, '', false));
         } catch (logErr) {
           log(`Failed to log API call: ${logErr}`);
         }
@@ -935,8 +896,7 @@ async function createApp(): Promise<express.Application> {
       body: string,
       auditedRequests: Set<string | number>
     ): Promise<void> => {
-      const bodyOk = httpOk ? detectSuccessFromBody(body, methodName) : false;
-      await logApiCall(tenant.id, methodName, elapsed, httpOk && bodyOk, credentialRef);
+      await logApiCall(tenant.id, methodName, elapsed, classifyRequest(req.body, body, httpOk), credentialRef);
       const toolName = toolNameOf(req.body);
       if (toolName) {
         await incrementCallCount(tenant.id);
@@ -1146,6 +1106,10 @@ async function createApp(): Promise<express.Application> {
   });
 
   return app;
+}
+
+function classifyRequest(body: unknown, responseBody: string, httpOk: boolean): CallClassification {
+  return classifyApiCall(rpcMethodOf(body) ?? 'unknown', responseBody, httpOk);
 }
 
 /**

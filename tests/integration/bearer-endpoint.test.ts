@@ -184,6 +184,30 @@ describe.skipIf(!DB_PORT)('POST /mcp against a real database', () => {
     expect(n).toBe(5);
   });
 
+  it('logs tool errors as failed and probes apart from tool calls in api_calls', async () => {
+    await db.query('DELETE FROM api_calls');
+    const session = await openSession(patB.token);
+    const probe = await rpc(patB.token, { jsonrpc: '2.0', id: nextId++, method: 'server/discover', params: {} }, session);
+    expect(probe.text).toContain('-32601');
+    await callTool(patB.token, session, 'teamleader_companies_list');
+    const failed = await callTool(patB.token, session, 'teamleader_deals_list');
+    expect(failed.text).toContain('-32603');
+    expect(failed.res.status).toBe(200);
+
+    let rows: mysql.RowDataPacket[] = [];
+    for (let i = 0; i < 50 && rows.length < 5; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      [rows] = await db.query<mysql.RowDataPacket[]>('SELECT tool, method, kind, success, error_code FROM api_calls ORDER BY id');
+    }
+    expect(rows.map((r) => [r.tool, r.method, r.kind, r.success, r.error_code])).toEqual([
+      ['initialize', 'initialize', 'protocol', 1, null],
+      ['notifications/initialized', 'notifications/initialized', 'protocol', 1, null],
+      ['server/discover', 'server/discover', 'probe', 1, 'rpc_-32601'],
+      ['tools/call:teamleader_companies_list', 'tools/call', 'tool', 1, null],
+      ['tools/call:teamleader_deals_list', 'tools/call', 'tool', 0, 'rpc_-32603'],
+    ]);
+  });
+
   it('never logs a session id or a token', async () => {
     const sessionId = await openSession(patA.token);
     await callTool(patA.token, sessionId, 'teamleader_companies_list');
