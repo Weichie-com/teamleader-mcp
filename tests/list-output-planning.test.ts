@@ -57,6 +57,7 @@ describe('7. compact output and total for every list tool', () => {
     const first = await callTool(client, 'teamleader_tags_list', {});
     expect(first.isError).toBeFalsy();
     expect(first.content[0].text).toContain('gives no total');
+    expect(first.content[0].text).toContain('- vip');
     await callTool(client, 'teamleader_tags_list', {});
     expect(calls.map((c) => Boolean(c.body?.includes))).toEqual([true, false, false]);
   });

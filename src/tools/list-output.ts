@@ -81,7 +81,7 @@ const money = (v: any) => {
 function label(row: Row): string {
   const person = [row.first_name, row.last_name].filter(Boolean).join(' ');
   return String(
-    row.title ?? row.name ?? (person || undefined) ?? row.invoice_number ?? row.credit_note_number ??
+    row.title ?? row.name ?? row.label ?? row.tag ?? (person || undefined) ?? row.invoice_number ?? row.credit_note_number ??
       row.subject ?? row.description ?? row.date ?? row.user?.id ?? row.id ?? '(item)'
   ).split('\n')[0].slice(0, 120);
 }
