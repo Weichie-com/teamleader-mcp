@@ -164,7 +164,7 @@ describe('5. lookup lists', () => {
   ])('%s calls %s', async (tool, endpoint, args, extra) => {
     const { client, calls } = fakeClient();
     await callTool(client, tool, args);
-    expect(calls[0]).toEqual({ endpoint, body: { page: { size: 100, number: 1 }, ...extra } });
+    expect(calls[0]).toEqual({ endpoint, body: { page: { size: 100, number: 1 }, ...extra, includes: 'pagination' } });
   });
 });
 

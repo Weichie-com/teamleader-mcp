@@ -65,6 +65,12 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_activity_types_list: { group: 'crm', mode: 'read' },
   teamleader_call_outcomes_list: { group: 'crm', mode: 'read' },
   teamleader_work_types_list: { group: 'crm', mode: 'read' },
+  teamleader_plannable_items_list: { group: 'projects', mode: 'read' },
+  teamleader_reservations_list: { group: 'projects', mode: 'read' },
+  teamleader_user_availability: { group: 'projects', mode: 'read' },
+  teamleader_user_days_off_list: { group: 'projects', mode: 'read' },
+  teamleader_closing_days_list: { group: 'projects', mode: 'read' },
+  teamleader_day_off_types_list: { group: 'projects', mode: 'read' },
 
   // Billing — invoices, credit notes, quotations, products, tax rates, subscriptions
   teamleader_invoices_list: { group: 'billing', mode: 'read' },

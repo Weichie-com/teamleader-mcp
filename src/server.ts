@@ -41,6 +41,8 @@ import * as customFields from './tools/custom-fields.js';
 import * as tasks from './tools/tasks.js';
 import * as files from './tools/files.js';
 import * as lookups from './tools/lookups.js';
+import * as planning from './tools/planning.js';
+import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
 // Tool definitions
@@ -1920,7 +1922,107 @@ export const TOOLS = [
       required: ['id'],
     },
   },
+  // ============================================================================
+  // PLANNING (read-only)
+  // ============================================================================
+  {
+    name: 'teamleader_plannable_items_list',
+    description: 'List plannable items (tasks, meetings, calls, days off) with total, planned and unplanned minutes. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Plannable item UUIDs' },
+        types: { type: 'array', items: { type: 'string', enum: ['closingDay', 'dayOffType', 'meeting', 'task', 'call', 'externalEvent'] }, description: 'Source types' },
+        term: { type: 'string', description: 'Search term' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD' },
+        project_ids: { type: 'array', items: { type: 'string' }, description: 'Project UUIDs' },
+        assignees: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['user', 'team'] }, id: { type: 'string' } }, required: ['type', 'id'] }, description: 'Users or teams, e.g. [{"type":"user","id":"<uuid>"}]' },
+        work_type_ids: { type: 'array', items: { type: 'string' }, description: 'Work type UUIDs' },
+        completion_statuses: { type: 'array', items: { type: 'string', enum: ['to_do', 'done'] } },
+        planned_time_statuses: { type: 'array', items: { type: 'string', enum: ['unplanned', 'partially_planned', 'fully_planned', 'overbooked'] } },
+        page_size: { type: 'number', description: 'Items per page (default 20, max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_reservations_list',
+    description: 'List reservations (planned time blocks in the Teamleader planning) with date, duration, assignee and plannable item. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        start_date: { type: 'string', description: 'YYYY-MM-DD' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD' },
+        assignees: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['user', 'team'] }, id: { type: 'string' } }, required: ['type', 'id'] }, description: 'Users or teams, e.g. [{"type":"user","id":"<uuid>"}]' },
+        plannable_item_ids: { type: 'array', items: { type: 'string' }, description: 'Plannable item UUIDs' },
+        project_ids: { type: 'array', items: { type: 'string' }, description: 'Project UUIDs' },
+        work_type_ids: { type: 'array', items: { type: 'string' }, description: 'Work type UUIDs' },
+        source_types: { type: 'array', items: { type: 'string', enum: ['call', 'closingDay', 'dayOffType', 'externalEvent', 'meeting', 'task'] } },
+        term: { type: 'string', description: 'Search term' },
+        page_size: { type: 'number', description: 'Items per page (default 20, max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_user_availability',
+    description: 'Available versus planned time per user for a period. mode=total (default) gives one row per user, mode=daily one row per user per day (max 100 days). Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        start_date: { type: 'string', description: 'YYYY-MM-DD (required)' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD (required)' },
+        mode: { type: 'string', enum: ['total', 'daily'], description: 'Default total' },
+        full: FULL_PROPERTY,
+        assignees: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['user', 'team'] }, id: { type: 'string' } }, required: ['type', 'id'] }, description: 'Users or teams, e.g. [{"type":"user","id":"<uuid>"}]' },
+        page_size: { type: 'number', description: 'Items per page (default 20, max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+      required: ['start_date', 'end_date'],
+    },
+  },
+  {
+    name: 'teamleader_user_days_off_list',
+    description: 'List the days off of one user (start, end, leave type, approval status). Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        user_id: { type: 'string', description: 'User UUID (required)' },
+        starts_after: { type: 'string', description: 'Start of the period (YYYY-MM-DD)' },
+        ends_before: { type: 'string', description: 'End of the period (YYYY-MM-DD)' },
+        page_size: { type: 'number', description: 'Items per page (default 20, max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+      required: ['user_id'],
+    },
+  },
+  {
+    name: 'teamleader_closing_days_list',
+    description: 'List the closing days of the account. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date_after: { type: 'string', description: 'Only closing days on or after this date (YYYY-MM-DD)' },
+        date_before: { type: 'string', description: 'Only closing days on or before this date (YYYY-MM-DD)' },
+        page_size: { type: 'number', description: 'Items per page (default 20, max 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_day_off_types_list',
+    description: 'List the day off types of the account (id and name), for reading days off. Read-only.',
+    inputSchema: { type: 'object', properties: {} },
+  },
 ];
+
+// Every list tool takes full=true for the raw JSON; the default is a compact summary.
+for (const tool of TOOLS as Array<{ name: string; inputSchema: { properties?: Record<string, unknown> } }>) {
+  if (isListTool(tool.name) && tool.inputSchema.properties && !tool.inputSchema.properties.full) {
+    tool.inputSchema.properties.full = FULL_PROPERTY;
+  }
+}
 
 /**
  * Token refresh callback type
@@ -2098,7 +2200,8 @@ export function createServer(
 
   // Handle tool calls — gate on scopes + deprecation phase.
   const handleToolCall = async (request: { params: { name: string; arguments?: Record<string, unknown> } }) => {
-    const { name, arguments: args } = request.params;
+    const { name } = request.params;
+    let args = request.params.arguments;
 
     // Migrate-only phase: every call returns the migration helper response.
     if (context.deprecationPhase === 'migrate-only') {
@@ -2145,7 +2248,15 @@ export function createServer(
     }
 
     // Wrap entire tool execution for automatic retry on 401
-    const executeTool = async () => {
+    // List tools: ask Teamleader for the total, and give compact text unless full=true.
+    const listTool = isListTool(name);
+    const wantFull = listTool && args?.full === true;
+    if (listTool && args && 'full' in args && name !== 'teamleader_deals_list') {
+      const { full: _full, ...rest } = args;
+      args = rest;
+    }
+
+    const executeTool = async (client: TeamleaderClient) => {
       switch (name) {
         // =====================================================================
         // CALENDAR TOOLS
@@ -3125,6 +3236,40 @@ export function createServer(
           return { content: [{ type: 'text', text: 'Task deleted successfully' }] };
         }
 
+        // =====================================================================
+        // PLANNING (read-only)
+        // =====================================================================
+        case 'teamleader_plannable_items_list': {
+          const { page_size, page_number, ...filter } = (args ?? {}) as Record<string, any>;
+          const result = await planning.listPlannableItems(client, filter, { page_size, page_number });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_reservations_list': {
+          const { page_size, page_number, ...filter } = (args ?? {}) as Record<string, any>;
+          const result = await planning.listReservations(client, filter, { page_size, page_number });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_user_availability': {
+          const { start_date, end_date, mode, assignees, page_size, page_number } = (args ?? {}) as Record<string, any>;
+          if (!start_date || !end_date) throw new Error('start_date and end_date are required (YYYY-MM-DD).');
+          const result = await planning.userAvailability(client, mode === 'daily' ? 'daily' : 'total', { start_date, end_date }, assignees, { page_size, page_number });
+          return { content: [{ type: 'text', text: args?.full === true ? JSON.stringify(result, null, 2) : compactList(result) }] };
+        }
+        case 'teamleader_user_days_off_list': {
+          const { user_id, starts_after, ends_before, page_size, page_number } = (args ?? {}) as Record<string, any>;
+          if (!user_id) throw new Error('user_id is required.');
+          const result = await planning.listUserDaysOff(client, user_id, { starts_after, ends_before }, { page_size, page_number });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_closing_days_list': {
+          const { date_after, date_before, page_size, page_number } = (args ?? {}) as Record<string, any>;
+          const result = await planning.listClosingDays(client, { date_after, date_before }, { page_size, page_number });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_day_off_types_list': {
+          const result = await planning.listDayOffTypes(client);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
         default:
           throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
       }
@@ -3132,7 +3277,8 @@ export function createServer(
     
     try {
       // Execute with automatic retry on 401
-      return await withRetry(executeTool);
+      const result = await withRetry(() => executeTool(listTool ? paginationClient(client) : client));
+      return listTool && !wantFull ? compactToolResult(result as { content: Array<{ type: string; text?: string }> }) : result;
     } catch (error) {
       if (error instanceof z.ZodError) {
         throw new McpError(
