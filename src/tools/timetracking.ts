@@ -123,6 +123,27 @@ export interface TimeTracking {
 // TOOL FUNCTIONS
 // ============================================================================
 
+/** The only sort field timeTracking.list accepts (official API spec); started_at answers 400. */
+export const TIME_TRACKING_SORT_FIELDS = ['starts_on'] as const;
+export type TimeTrackingSortField = (typeof TIME_TRACKING_SORT_FIELDS)[number];
+
+/**
+ * Build the sort for timeTracking.list. `started_at` was offered by earlier
+ * versions of the tool, so it maps to `starts_on` instead of failing.
+ */
+export function buildTimeTrackingSort(
+  sortBy: unknown,
+  sortOrder?: unknown
+): Array<{ field: TimeTrackingSortField; order: 'asc' | 'desc' }> | undefined {
+  if (sortBy === undefined || sortBy === null || sortBy === '') return undefined;
+  const field = sortBy === 'started_at' ? 'starts_on' : sortBy;
+  if (!TIME_TRACKING_SORT_FIELDS.includes(field as TimeTrackingSortField)) {
+    throw new Error(`sort_by must be one of: ${TIME_TRACKING_SORT_FIELDS.join(', ')}`);
+  }
+  const order = sortOrder === 'desc' ? 'desc' : 'asc';
+  return [{ field: field as TimeTrackingSortField, order }];
+}
+
 /**
  * List time tracking entries with optional filters
  */
@@ -130,7 +151,7 @@ export async function listTimeTracking(
   client: TeamleaderClient,
   filter: TimeTrackingListFilter = {},
   page?: { size?: number; number?: number },
-  sort?: Array<{ field: 'started_at'; order?: 'asc' | 'desc' }>,
+  sort?: Array<{ field: TimeTrackingSortField; order?: 'asc' | 'desc' }>,
   includes?: string[]
 ): Promise<ApiResponse<TimeTracking[]>> {
   const validatedFilter = TimeTrackingListFilterSchema.parse(filter);

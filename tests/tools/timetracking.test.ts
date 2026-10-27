@@ -104,7 +104,7 @@ describe('Time Tracking Tools', () => {
         client,
         {},
         { size: 10, number: 1 },
-        [{ field: 'started_at', order: 'desc' }]
+        [{ field: 'starts_on', order: 'desc' }]
       );
 
       expect(result.meta?.page).toBeDefined();

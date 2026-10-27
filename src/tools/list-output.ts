@@ -81,7 +81,36 @@ const money = (v: any) => {
 /** The first value that is a non-empty string or a number; objects (like a time entry's subject) never become a label. */
 const firstText = (...values: any[]) => values.find((v) => (typeof v === 'string' && v.trim() !== '') || typeof v === 'number');
 
+/** DD/MM/YYYY from the date part of an ISO string, without a timezone shift. */
+const dayMonthYear = (v: any) => {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : undefined;
+};
+
+/** Seconds as 1u30, 2u or 45min. */
+const hoursMinutes = (seconds: number) => {
+  const total = Math.round(seconds / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m}min`;
+  return m === 0 ? `${h}u` : `${h}u${String(m).padStart(2, '0')}`;
+};
+
+/**
+ * A time entry carries its duration as a number of seconds. The list only has
+ * ids for the user and subject, so the label is the description (if any)
+ * followed by the date and the duration.
+ */
+function timeEntryLabel(row: Row): string | undefined {
+  if (typeof row.duration !== 'number' || (!row.started_at && !row.started_on)) return undefined;
+  const when = [dayMonthYear(row.started_at) ?? dayMonthYear(row.started_on), hoursMinutes(row.duration)].filter(Boolean).join(', ');
+  const description = typeof row.description === 'string' ? row.description.trim().split('\n')[0] : '';
+  return description ? `${description.slice(0, 100)} (${when})` : when;
+}
+
 function label(row: Row): string {
+  const timeEntry = timeEntryLabel(row);
+  if (timeEntry) return timeEntry;
   const person = [row.first_name, row.last_name].filter(Boolean).join(' ');
   const invoicee = row.invoicee?.name ? `${row.status === 'draft' ? 'Draft' : 'No number'} for ${row.invoicee.name}` : undefined;
   return String(

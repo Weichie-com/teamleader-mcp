@@ -1041,7 +1041,7 @@ export const TOOLS = [
         started_before: { type: 'string', description: 'Filter by start date (ISO 8601)' },
         subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Subject type' },
         subject_id: { type: 'string', description: 'Subject UUID' },
-        sort_by: { type: 'string', enum: ['started_at'], description: 'Sort field' },
+        sort_by: { type: 'string', enum: [...timetracking.TIME_TRACKING_SORT_FIELDS], description: 'Sort field. Teamleader only sorts time entries by starts_on (the start date).' },
         sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort order (default: asc)' },
         page_size: { type: 'number', description: 'Items per page (max 100)', minimum: 1, maximum: 100 },
         page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
@@ -2755,7 +2755,7 @@ export function createServer(
             filter.subject = { type: subject_type as timetracking.SubjectType, id: subject_id as string };
           }
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
-          const sort = sort_by ? [{ field: sort_by as 'started_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
+          const sort = timetracking.buildTimeTrackingSort(sort_by, sort_order);
           const result = await timetracking.listTimeTracking(client, filter, page, sort);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
