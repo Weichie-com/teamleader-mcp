@@ -61,6 +61,18 @@ describe('7. compact output and total for every list tool', () => {
     expect(calls.map((c) => Boolean(c.body?.includes))).toEqual([true, false, false]);
   });
 
+  it('does not retry or remember a 400 that is not about the include', async () => {
+    const { client, calls } = fakeClient({
+      'tags.list': () => {
+        throw new TeamleaderApiError('filter.term must be a string', 400, []);
+      },
+    });
+    const first = await callTool(client, 'teamleader_tags_list', {});
+    expect(first.isError).toBe(true);
+    await callTool(client, 'teamleader_tags_list', {});
+    expect(calls.map((c) => Boolean(c.body?.includes))).toEqual([true, true]);
+  });
+
   it('adds full to the schema of every list tool', async () => {
     const res = await handlers(fakeClient().client).get('tools/list')!({ method: 'tools/list', params: {} }, {});
     const lists = res.tools.filter((t: any) => t.name.endsWith('_list'));

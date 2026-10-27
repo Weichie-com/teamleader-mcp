@@ -78,6 +78,7 @@ describe('1. deal_update custom fields', () => {
   it('coerces boolean and number strings by field type', () => {
     expect(coerceCustomFieldValue('boolean', 'false')).toBe(false);
     expect(coerceCustomFieldValue('boolean', 'TRUE')).toBe(true);
+    expect(coerceCustomFieldValue('money', '1500.50')).toBe(1500.5);
     expect(coerceCustomFieldValue('boolean', true)).toBe(true);
     expect(() => coerceCustomFieldValue('boolean', 'yes please')).toThrow();
     expect(coerceCustomFieldValue('number', '12.5')).toBe(12.5);

@@ -31,8 +31,18 @@ function withPagination(body: Record<string, unknown> | undefined): Record<strin
 }
 
 /**
- * A client that adds `includes=pagination` to list endpoints. On a 400 it
- * retries once with the original body and stops asking for that endpoint.
+ * Is this 400 about the include itself? Any other 400 (a bad filter value, an
+ * unknown id) must not mark the endpoint for every tenant in this process.
+ */
+function refusesInclude(error: TeamleaderApiError): boolean {
+  const texts = [error.message, ...(error.errors ?? []).map((e: any) => `${e?.title ?? ''} ${e?.detail ?? ''}`)];
+  return texts.some((t) => /includ/i.test(t));
+}
+
+/**
+ * A client that adds `includes=pagination` to list endpoints. On a 400 about
+ * the include it retries once with the original body and stops asking for
+ * that endpoint. Other 400s go back to the caller unchanged, without a retry.
  */
 export function paginationClient(client: TeamleaderClient): TeamleaderClient {
   const request = async (endpoint: string, body?: Record<string, unknown>) => {
@@ -42,7 +52,7 @@ export function paginationClient(client: TeamleaderClient): TeamleaderClient {
     try {
       return await client.request(endpoint, withPagination(body));
     } catch (error) {
-      if (error instanceof TeamleaderApiError && error.status === 400) {
+      if (error instanceof TeamleaderApiError && error.status === 400 && refusesInclude(error)) {
         paginationRefused.add(endpoint);
         return client.request(endpoint, body);
       }

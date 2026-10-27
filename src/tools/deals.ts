@@ -41,7 +41,7 @@ const BOOLEAN_STRINGS: Record<string, boolean> = { true: true, false: false, '1'
 
 /**
  * Coerce a value the model sent as a string into the type Teamleader expects.
- * Booleans accept true/false and "true"/"false"; numbers accept numeric strings.
+ * Booleans accept true/false and "true"/"false"; number, integer and money accept numeric strings.
  */
 export function coerceCustomFieldValue(type: string | undefined, value: unknown): unknown {
   if (typeof value !== 'string') return value;
@@ -51,7 +51,7 @@ export function coerceCustomFieldValue(type: string | undefined, value: unknown)
     if (key in BOOLEAN_STRINGS) return BOOLEAN_STRINGS[key];
     throw new Error(`Custom field of type boolean needs true or false, got a string that is neither.`);
   }
-  if ((type === 'number' || type === 'integer') && trimmed !== '' && !Number.isNaN(Number(trimmed))) {
+  if ((type === 'number' || type === 'integer' || type === 'money') && trimmed !== '' && !Number.isNaN(Number(trimmed))) {
     return Number(trimmed);
   }
   return value;
@@ -272,7 +272,7 @@ export async function findDealsByPurchaseOrder(
   let pages = 0;
   let complete = false;
   for (let number = 1; number <= PO_SCAN_MAX_PAGES; number++) {
-    const res = await listDeals(client, filter, { size: 100, number }, sort, ['pagination']);
+    const res = await listDeals(client, filter, { size: 100, number }, sort);
     pages = number;
     const rows = res.data ?? [];
     for (const deal of rows) {

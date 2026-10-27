@@ -2404,7 +2404,7 @@ export function createServer(
               : `PO match on the first ${found.scan.pages * 100} deals only; narrow the filters (status, customer, updated_since) to scan the rest.`;
             return { content: [{ type: 'text', text: full ? JSON.stringify({ ...found, note }, null, 2) : `${note}\n${deals.compactDeals(found)}` }] };
           }
-          const result = await deals.listDeals(client, filter, page, sort, ['pagination']);
+          const result = await deals.listDeals(client, filter, page, sort);
           return { content: [{ type: 'text', text: full ? JSON.stringify(result, null, 2) : deals.compactDeals(result) }] };
         }
         case 'teamleader_deal_info': {
