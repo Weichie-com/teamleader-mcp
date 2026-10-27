@@ -78,11 +78,17 @@ const money = (v: any) => {
   return m && typeof m === 'object' && m.amount !== undefined ? `${m.amount} ${m.currency ?? ''}`.trim() : undefined;
 };
 
+/** The first value that is a non-empty string or a number; objects (like a time entry's subject) never become a label. */
+const firstText = (...values: any[]) => values.find((v) => (typeof v === 'string' && v.trim() !== '') || typeof v === 'number');
+
 function label(row: Row): string {
   const person = [row.first_name, row.last_name].filter(Boolean).join(' ');
+  const invoicee = row.invoicee?.name ? `${row.status === 'draft' ? 'Draft' : 'No number'} for ${row.invoicee.name}` : undefined;
   return String(
-    row.title ?? row.name ?? row.label ?? row.tag ?? (person || undefined) ?? row.invoice_number ?? row.credit_note_number ??
-      row.subject ?? row.description ?? row.date ?? row.user?.id ?? row.id ?? '(item)'
+    firstText(
+      row.title, row.name, row.label, row.tag, person, row.invoice_number, row.credit_note_number, invoicee,
+      row.subject, row.description, row.date, row.user?.id, row.id
+    ) ?? '(item)'
   ).split('\n')[0].slice(0, 120);
 }
 

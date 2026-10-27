@@ -133,3 +133,25 @@ describe('8. planning tools (read-only)', () => {
     expect(compactList({ data: { id: UUID } })).toContain('"id"');
   });
 });
+
+describe('compact labels', () => {
+  it('uses the description of a time entry, not its subject object', () => {
+    const text = compactList({
+      data: [{ id: 't1', subject: { type: 'company', id: 'c1' }, description: 'Fix login\nsecond line', user: { type: 'user', id: 'u1' } }],
+    });
+    expect(text).toContain('- Fix login (id t1)');
+    expect(text).not.toContain('[object Object]');
+  });
+
+  it('labels a draft invoice without a number by its invoicee', () => {
+    const text = compactList({
+      data: [{ id: 'i1', invoice_number: null, status: 'draft', invoicee: { name: 'Acme', customer: { type: 'company', id: 'c1' } } }],
+    });
+    expect(text).toContain('- Draft for Acme (id i1)');
+  });
+
+  it('keeps the invoice number as label when there is one', () => {
+    const text = compactList({ data: [{ id: 'i2', invoice_number: '2026 / 12', status: 'outstanding', invoicee: { name: 'Acme' } }] });
+    expect(text).toContain('- 2026 / 12 (id i2)');
+  });
+});
