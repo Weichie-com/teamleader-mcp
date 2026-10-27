@@ -164,6 +164,39 @@ export async function getContactInfo(
   return client.request<Contact>('contacts.info', body);
 }
 
+// contacts.add / contacts.update address shape (developer.focus.teamleader.eu/docs/api/contacts-add)
+export const ContactAddressesSchema = z.array(z.object({
+  type: z.enum(['primary', 'invoicing', 'delivery', 'visiting']),
+  address: z.object({
+    line_1: z.string().nullable(),
+    postal_code: z.string().nullable(),
+    city: z.string().nullable(),
+    country: z.string().length(2).describe('ISO 3166-1 alpha-2 country code, e.g. BE'),
+    area_level_two_id: z.string().uuid().optional(),
+    addressee: z.string().optional(),
+  }).strict(),
+}).strict());
+
+export type ContactAddressInput = z.infer<typeof ContactAddressesSchema>[number];
+
+/**
+ * Add tags to a contact
+ */
+export async function tagContact(client: TeamleaderClient, id: string, tags: string[]): Promise<void> {
+  z.string().uuid().parse(id);
+  z.array(z.string().min(1)).min(1).parse(tags);
+  await client.request('contacts.tag', { id, tags });
+}
+
+/**
+ * Remove tags from a contact
+ */
+export async function untagContact(client: TeamleaderClient, id: string, tags: string[]): Promise<void> {
+  z.string().uuid().parse(id);
+  z.array(z.string().min(1)).min(1).parse(tags);
+  await client.request('contacts.untag', { id, tags });
+}
+
 /**
  * Create a new contact
  */
@@ -181,6 +214,8 @@ export async function createContact(
     birthdate?: string;
     tags?: string[];
     custom_fields?: Array<{ id: string; value: unknown }>;
+    addresses?: ContactAddressInput[];
+    remarks?: string;
   }
 ): Promise<CreateResponse> {
   const body: Record<string, unknown> = {
@@ -197,6 +232,8 @@ export async function createContact(
   if (input.birthdate) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
   if (input.custom_fields) body.custom_fields = input.custom_fields;
+  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses);
+  if (input.remarks !== undefined) body.remarks = input.remarks;
 
   return client.create('contacts.add', body);
 }
@@ -219,6 +256,8 @@ export async function updateContact(
     birthdate: string;
     tags: string[];
     custom_fields: Array<{ id: string; value: unknown }>;
+    addresses: ContactAddressInput[];
+    remarks: string;
   }>
 ): Promise<void> {
   z.string().uuid().parse(id);
@@ -236,6 +275,8 @@ export async function updateContact(
   if (input.birthdate !== undefined) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
   if (input.custom_fields) body.custom_fields = input.custom_fields;
+  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses);
+  if (input.remarks !== undefined) body.remarks = input.remarks;
 
   await client.request('contacts.update', body);
 }

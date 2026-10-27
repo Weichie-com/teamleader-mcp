@@ -125,6 +125,15 @@ export const TaskUpdateSchema = z.object({
   due_on: z.string().optional().describe('The updated due date of the task (date string)'),
   assignee: AssigneeSchema.optional().describe('The updated assignee of the task'),
   customer: CustomerSchema.optional().describe('The updated customer linked to the task'),
+  deal_id: z.string().uuid().optional().describe('The deal to link the task to'),
+  project_id: z.string().uuid().optional().describe('The project (new projects module) to link the task to'),
+  milestone_id: z.string().uuid().optional().describe('The milestone (legacy projects module) to link the task to'),
+  ticket_id: z.string().uuid().optional().describe('The ticket to link the task to'),
+  work_type_id: z.string().uuid().optional().describe('The work type of the task'),
+  estimated_duration: z.object({
+    unit: z.literal('min'),
+    value: z.number().nonnegative(),
+  }).optional().describe('Estimated duration in minutes'),
 }).strict();
 
 export type TaskUpdateInput = z.infer<typeof TaskUpdateSchema>;
@@ -247,6 +256,9 @@ export async function updateTask(
   if (validated.due_on !== undefined) body.due_on = validated.due_on;
   if (validated.assignee !== undefined) body.assignee = validated.assignee;
   if (validated.customer !== undefined) body.customer = validated.customer;
+  for (const key of ['deal_id', 'project_id', 'milestone_id', 'ticket_id', 'work_type_id', 'estimated_duration'] as const) {
+    if (validated[key] !== undefined) body[key] = validated[key];
+  }
 
   await client.request('tasks.update', body);
 }

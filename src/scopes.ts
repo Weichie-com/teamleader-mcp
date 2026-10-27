@@ -45,6 +45,8 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_contact_info: { group: 'crm', mode: 'read' },
   teamleader_contact_create: { group: 'crm', mode: 'write' },
   teamleader_contact_update: { group: 'crm', mode: 'write' },
+  teamleader_contact_tag: { group: 'crm', mode: 'write' },
+  teamleader_contact_untag: { group: 'crm', mode: 'write' },
   teamleader_contact_delete: { group: 'crm', mode: 'write' },
   teamleader_contact_link_to_company: { group: 'crm', mode: 'write' },
   teamleader_deals_list: { group: 'crm', mode: 'read' },
@@ -59,6 +61,10 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_deal_pipelines_list: { group: 'crm', mode: 'read' },
   teamleader_deal_lost_reasons_list: { group: 'crm', mode: 'read' },
   teamleader_tags_list: { group: 'crm', mode: 'read' },
+  teamleader_deal_sources_list: { group: 'crm', mode: 'read' },
+  teamleader_activity_types_list: { group: 'crm', mode: 'read' },
+  teamleader_call_outcomes_list: { group: 'crm', mode: 'read' },
+  teamleader_work_types_list: { group: 'crm', mode: 'read' },
 
   // Billing — invoices, credit notes, quotations, products, tax rates, subscriptions
   teamleader_invoices_list: { group: 'billing', mode: 'read' },

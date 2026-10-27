@@ -40,6 +40,7 @@ import * as tags from './tools/tags.js';
 import * as customFields from './tools/custom-fields.js';
 import * as tasks from './tools/tasks.js';
 import * as files from './tools/files.js';
+import * as lookups from './tools/lookups.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
 // Tool definitions
@@ -181,7 +182,9 @@ export const TOOLS = [
         gender: { type: 'string', enum: ['male', 'female', 'other'], description: 'Gender' },
         birthdate: { type: 'string', description: 'Birthdate (YYYY-MM-DD)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Tags to add' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        addresses: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'invoicing', 'delivery', 'visiting'] }, address: { type: 'object', properties: { line_1: { type: 'string', description: 'Street and number' }, postal_code: { type: 'string' }, city: { type: 'string' }, country: { type: 'string', description: 'ISO country code, e.g. BE' }, addressee: { type: 'string' } }, required: ['line_1', 'postal_code', 'city', 'country'] } }, required: ['type', 'address'] }, description: 'Addresses [{type, address}]. On update this replaces the existing addresses.' },
+        remarks: { type: 'string', description: 'Background information (Markdown)' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
       },
       required: ['first_name', 'last_name'],
     },
@@ -203,9 +206,35 @@ export const TOOLS = [
         gender: { type: 'string', enum: ['male', 'female', 'other'], description: 'Gender' },
         birthdate: { type: 'string', description: 'Birthdate (YYYY-MM-DD)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Tags (overwrites existing)' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        addresses: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['primary', 'invoicing', 'delivery', 'visiting'] }, address: { type: 'object', properties: { line_1: { type: 'string', description: 'Street and number' }, postal_code: { type: 'string' }, city: { type: 'string' }, country: { type: 'string', description: 'ISO country code, e.g. BE' }, addressee: { type: 'string' } }, required: ['line_1', 'postal_code', 'city', 'country'] } }, required: ['type', 'address'] }, description: 'Addresses [{type, address}]. On update this replaces the existing addresses.' },
+        remarks: { type: 'string', description: 'Background information (Markdown)' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
       },
       required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_contact_tag',
+    description: 'Add tags to a contact. Existing tags are kept.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Contact UUID' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags to add' },
+      },
+      required: ['id', 'tags'],
+    },
+  },
+  {
+    name: 'teamleader_contact_untag',
+    description: 'Remove tags from a contact.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Contact UUID' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags to remove' },
+      },
+      required: ['id', 'tags'],
     },
   },
   {
@@ -287,7 +316,7 @@ export const TOOLS = [
         remarks: { type: 'string', description: 'Remarks (Markdown formatting)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Tags to add' },
         payment_term: { type: 'object', properties: { type: { type: 'string', enum: ['cash', 'end_of_month', 'after_invoice_date'], description: 'Payment term type' }, days: { type: 'number', description: 'Number of days' } }, required: ['type'], description: 'Payment term {type, days?}' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
         marketing_mails_consent: { type: 'boolean', description: 'Marketing mail consent' },
         preferred_currency: { type: 'string', description: 'Preferred currency code (e.g., EUR)' },
       },
@@ -316,7 +345,7 @@ export const TOOLS = [
         remarks: { type: 'string', description: 'Remarks (Markdown formatting)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Tags (overwrites existing)' },
         payment_term: { type: 'object', properties: { type: { type: 'string', enum: ['cash', 'end_of_month', 'after_invoice_date'], description: 'Payment term type' }, days: { type: 'number', description: 'Number of days' } }, required: ['type'], description: 'Payment term {type, days?}' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
         marketing_mails_consent: { type: 'boolean', description: 'Marketing mail consent' },
         preferred_currency: { type: 'string', description: 'Preferred currency code (e.g., EUR)' },
       },
@@ -364,11 +393,13 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_deals_list',
-    description: 'List deals/opportunities from Teamleader Focus. Can filter by status, customer, phase, or last activity (updated_since). Teamleader only sorts deals on created_at or weighted_value; sorting on updated_at is not supported by the API.',
+    description: 'List deals/opportunities from Teamleader Focus. Returns a compact summary with the total number of matches by default (full=true for raw JSON). Can filter by status, customer, phase, or last activity (updated_since). Teamleader only sorts deals on created_at or weighted_value; sorting on updated_at is not supported by the API.',
     inputSchema: {
       type: 'object',
       properties: {
-        term: { type: 'string', description: 'Search term (title, reference, customer)' },
+        term: { type: 'string', description: 'Search term. Teamleader searches title, reference and customer name only, NOT the purchase order number: use purchase_order_number for that.' },
+        purchase_order_number: { type: 'string', description: 'Find deals whose PO number contains this text (case-insensitive), e.g. WV-2026/0123. Teamleader has no PO filter, so we scan up to 1000 deals matching the other filters; the result says whether the scan was complete.' },
+        full: { type: 'boolean', description: 'Return the full Teamleader JSON per deal. Default false: a compact summary of about 5 lines per deal plus the total count.' },
         status: { type: 'array', items: { type: 'string', enum: ['open', 'won', 'lost'] }, description: 'Filter by status' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
         customer_id: { type: 'string', description: 'Customer UUID' },
@@ -410,7 +441,8 @@ export const TOOLS = [
         estimated_closing_date: { type: 'string', description: 'Expected close date (YYYY-MM-DD)' },
         phase_id: { type: 'string', description: 'Initial deal phase UUID' },
         responsible_user_id: { type: 'string', description: 'Responsible user UUID' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        purchase_order_number: { type: 'string', description: 'Purchase order number (PO number), e.g. a quote number like WV-2026/0123' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
         currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number' } }, required: ['code', 'exchange_rate'], description: 'Currency settings' },
       },
       required: ['title', 'customer_type', 'customer_id'],
@@ -431,7 +463,8 @@ export const TOOLS = [
         estimated_value: { type: 'number', description: 'Estimated value' },
         estimated_probability: { type: 'number', description: 'Probability (0-1)' },
         estimated_closing_date: { type: 'string', description: 'Expected close date (YYYY-MM-DD)' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        purchase_order_number: { type: 'string', description: 'Purchase order number (PO number), e.g. a quote number like WV-2026/0123' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values to change [{id, value}]. Only send the fields you change: the other custom fields of the deal are kept (we merge with the current values). Use teamleader_custom_fields_list to find field IDs.' },
         currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number' } }, required: ['code', 'exchange_rate'], description: 'Currency settings' },
       },
       required: ['id'],
@@ -507,6 +540,55 @@ export const TOOLS = [
     },
   },
   {
+    name: 'teamleader_deal_sources_list',
+    description: 'List deal sources (the source_id of a deal).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by UUIDs' },
+        term: { type: 'string', description: 'Search in the name' },
+        page_size: { type: 'number', description: 'Items per page (default 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_activity_types_list',
+    description: 'List activity types for calendar events.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by UUIDs' },
+        page_size: { type: 'number', description: 'Items per page (default 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_call_outcomes_list',
+    description: 'List call outcomes (used when completing a call).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        page_size: { type: 'number', description: 'Items per page (default 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
+    name: 'teamleader_work_types_list',
+    description: 'List work types (work_type_id on tasks and time tracking).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Filter by UUIDs' },
+        term: { type: 'string', description: 'Search in the name' },
+        page_size: { type: 'number', description: 'Items per page (default 100)', minimum: 1, maximum: 100 },
+        page_number: { type: 'number', description: 'Page number (starts at 1)', minimum: 1 },
+      },
+    },
+  },
+  {
     name: 'teamleader_deal_lost_reasons_list',
     description: 'List all lost reasons for deals in Teamleader Focus.',
     inputSchema: {
@@ -567,7 +649,7 @@ export const TOOLS = [
         discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage', 'amount'] }, value: { type: 'number' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts' },
         project_id: { type: 'string', description: 'Link to project UUID' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
         currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number' } }, description: 'Currency settings' },
       },
       required: ['customer_type', 'customer_id', 'department_id', 'payment_term_type', 'grouped_lines'],
@@ -682,7 +764,7 @@ export const TOOLS = [
         delivery_date: { type: 'string', nullable: true, description: 'Delivery date (YYYY-MM-DD)' },
         discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage', 'amount'] }, value: { type: 'number' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
       },
       required: ['id'],
     },
@@ -853,7 +935,7 @@ export const TOOLS = [
         unit_of_measure_id: { type: 'string', description: 'Unit of measure UUID' },
         stock: { type: 'object', properties: { amount: { type: 'number', description: 'Stock amount' }, unit: { type: 'object', properties: { type: { type: 'string' }, id: { type: 'string' } } } }, description: 'Stock settings' },
         configuration: { type: 'object', properties: { stock_management_enabled: { type: 'boolean' } }, description: 'Product configuration' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
       },
       required: ['name'],
     },
@@ -877,7 +959,7 @@ export const TOOLS = [
         unit_of_measure_id: { type: 'string', description: 'Unit of measure UUID' },
         stock: { type: 'object', properties: { amount: { type: 'number', description: 'Stock amount' }, unit: { type: 'object', properties: { type: { type: 'string' }, id: { type: 'string' } } } }, description: 'Stock settings' },
         configuration: { type: 'object', properties: { stock_management_enabled: { type: 'boolean' } }, description: 'Product configuration' },
-        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { type: 'string', description: 'Custom field value' } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]. Use teamleader_custom_fields_list to find field IDs.' },
       },
       required: ['id'],
     },
@@ -1791,10 +1873,16 @@ export const TOOLS = [
         title: { type: 'string', description: 'Task title' },
         description: { type: 'string', description: 'Task description' },
         due_on: { type: 'string', description: 'Due date (YYYY-MM-DD)' },
-        assignee_type: { type: 'string', enum: ['user'], description: 'Assignee type' },
-        assignee_id: { type: 'string', description: 'Assignee user UUID' },
+        assignee_type: { type: 'string', enum: ['user', 'team'], description: 'Assignee type' },
+        assignee_id: { type: 'string', description: 'Assignee user or team UUID' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
         customer_id: { type: 'string', description: 'Customer UUID' },
+        deal_id: { type: 'string', description: 'Deal UUID to link the task to (or move it to another deal)' },
+        project_id: { type: 'string', description: 'Project UUID (new projects module)' },
+        milestone_id: { type: 'string', description: 'Milestone UUID (legacy projects module)' },
+        ticket_id: { type: 'string', description: 'Ticket UUID' },
+        work_type_id: { type: 'string', description: 'Work type UUID (see teamleader_work_types_list)' },
+        estimated_duration_minutes: { type: 'number', description: 'Estimated duration in minutes' },
       },
       required: ['id'],
     },
@@ -2116,6 +2204,16 @@ export function createServer(
           await contacts.updateContact(client, id, input);
           return { content: [{ type: 'text', text: 'Contact updated successfully' }] };
         }
+        case 'teamleader_contact_tag': {
+          const { id, tags } = args as { id: string; tags: string[] };
+          await contacts.tagContact(client, id, tags);
+          return { content: [{ type: 'text', text: 'Tags added to contact successfully' }] };
+        }
+        case 'teamleader_contact_untag': {
+          const { id, tags } = args as { id: string; tags: string[] };
+          await contacts.untagContact(client, id, tags);
+          return { content: [{ type: 'text', text: 'Tags removed from contact successfully' }] };
+        }
         case 'teamleader_contact_delete': {
           const { id } = args as { id: string };
           await contacts.deleteContact(client, id);
@@ -2178,7 +2276,7 @@ export function createServer(
         // DEALS TOOLS
         // =====================================================================
         case 'teamleader_deals_list': {
-          const { customer_type, customer_id, sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const { customer_type, customer_id, sort_by, sort_order, page_size, page_number, purchase_order_number, full, ...rest } = args as Record<string, unknown>;
           const filter: deals.DealsListFilter = { ...rest };
           if (customer_type && customer_id) {
             filter.customer = { type: customer_type as 'contact' | 'company', id: customer_id as string };
@@ -2188,8 +2286,15 @@ export function createServer(
             throw new Error(`Unsupported sort field "${String(sort_by)}" for deals. Teamleader only sorts deals on: ${deals.DEAL_SORT_FIELDS.join(', ')}. Use updated_since to get recently changed deals.`);
           }
           const sort = sort_by ? [{ field: sort_by as deals.DealSortField, order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
-          const result = await deals.listDeals(client, filter, page, sort);
-          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+          if (typeof purchase_order_number === 'string' && purchase_order_number.trim() !== '') {
+            const found = await deals.findDealsByPurchaseOrder(client, purchase_order_number, filter, sort);
+            const note = found.scan.complete
+              ? `PO match on all matching deals (${found.scan.pages} page(s) scanned).`
+              : `PO match on the first ${found.scan.pages * 100} deals only; narrow the filters (status, customer, updated_since) to scan the rest.`;
+            return { content: [{ type: 'text', text: full ? JSON.stringify({ ...found, note }, null, 2) : `${note}\n${deals.compactDeals(found)}` }] };
+          }
+          const result = await deals.listDeals(client, filter, page, sort, ['pagination']);
+          return { content: [{ type: 'text', text: full ? JSON.stringify(result, null, 2) : deals.compactDeals(result) }] };
         }
         case 'teamleader_deal_info': {
           const { id } = args as { id: string };
@@ -2250,6 +2355,13 @@ export function createServer(
           const filter = ids ? { ids } : undefined;
           const page = (page_size || page_number) ? { size: page_size, number: page_number } : undefined;
           const result = await deals.listDealPipelines(client, filter, page);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_deal_sources_list':
+        case 'teamleader_activity_types_list':
+        case 'teamleader_call_outcomes_list':
+        case 'teamleader_work_types_list': {
+          const result = await lookups.listLookup(client, name, args as Parameters<typeof lookups.listLookup>[2]);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_deal_lost_reasons_list': {
@@ -2983,8 +3095,11 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_task_update': {
-          const { assignee_type, assignee_id, customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const { assignee_type, assignee_id, customer_type, customer_id, estimated_duration_minutes, ...rest } = args as Record<string, unknown>;
           const input: Record<string, unknown> = { ...rest };
+          if (estimated_duration_minutes !== undefined) {
+            input.estimated_duration = { unit: 'min', value: estimated_duration_minutes };
+          }
           if (assignee_type && assignee_id) {
             input.assignee = { type: assignee_type, id: assignee_id };
           }
