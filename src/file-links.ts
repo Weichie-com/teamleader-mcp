@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'crypto';
 import { z } from 'zod';
 import type { Pool } from 'mysql2/promise';
 
-export const FILE_LINK_MAX_BYTES = 50 * 1024 * 1024;
+export const FILE_LINK_MAX_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_LINK_TTL_MS = 10 * 60 * 1000;
 export const DOWNLOAD_LINK_TTL_MS = 15 * 60 * 1000;
 /** New links per tenant per 10 minutes. */

@@ -1596,7 +1596,7 @@ export const TOOLS = [
 
   {
     name: 'teamleader_file_upload_link',
-    description: 'Get a one-time upload link to attach a file (quotation, signed quotation, plan, site photo) to a deal, company, contact or project. Preferred over teamleader_file_upload for anything but tiny files: send the file with plain curl from your shell (example_curl in the result, PUT or POST, no extra headers), so the bytes never pass through the conversation. The link is on teamleadermcp.weichie.app, valid 10 minutes, works once, max 50 MB. Allowed: pdf, png, jpg, jpeg, heic, webp, dwg, dxf, zip, docx, xlsx (content is checked). The upload response returns file_id, subject and name.',
+    description: 'Get a one-time upload link to attach a file (quotation, signed quotation, plan, site photo) to a deal, company, contact or project. Preferred over teamleader_file_upload for anything but tiny files: send the file with plain curl from your shell (example_curl in the result, PUT or POST, no extra headers), so the bytes never pass through the conversation. The link is on teamleadermcp.weichie.app, valid 10 minutes, works once, max 20 MB (larger files return error file_too_large). Allowed: pdf, png, jpg, jpeg, heic, webp, dwg, dxf, zip, docx, xlsx (content is checked). The upload response returns file_id, subject and name.',
     inputSchema: {
       type: 'object',
       properties: {

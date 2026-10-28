@@ -61,7 +61,7 @@ describe('teamleader_file_upload_link', () => {
 
     expect(link.url).toBe(`${BASE}/files/upload/${'S'.repeat(43)}`);
     expect(link.method).toBe('PUT');
-    expect(link.max_bytes).toBe(50 * 1024 * 1024);
+    expect(link.max_bytes).toBe(20 * 1024 * 1024);
     expect(link.expires_at).toBe('2026-10-28T12:10:00.000Z');
     expect(link.subject).toEqual({ type: 'deal', id: DEAL });
     expect(link.example_curl).toBe(`curl -sS --fail-with-body -T 'Plan Yves'\\''s gelijkvloers.pdf' '${link.url}'`);
