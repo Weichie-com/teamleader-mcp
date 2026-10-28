@@ -54,6 +54,10 @@ export interface RateLimitInfo {
   reset: string;
 }
 
+const RATE_LIMIT_RETRIES = 2;
+const RATE_LIMIT_BASE_WAIT_MS = 1000;
+const RATE_LIMIT_MAX_WAIT_MS = 10000;
+
 export class TeamleaderApiError extends Error {
   constructor(
     message: string,
@@ -81,21 +85,52 @@ export class TeamleaderClient {
   }
 
   /**
+   * POST with backoff on 429. Teamleader counts requests per access token,
+   * so a burst from one colleague waits for its own window. After the last
+   * retry the 429 surfaces as a TeamleaderApiError with a readable message.
+   */
+  private async send(fetchFn: typeof fetch, url: string, body: string | undefined): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${this.config.accessToken}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body,
+      });
+
+      if (response.status !== 429) {
+        return response;
+      }
+
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, RATE_LIMIT_MAX_WAIT_MS)
+        : RATE_LIMIT_BASE_WAIT_MS * 2 ** attempt;
+
+      if (attempt >= RATE_LIMIT_RETRIES) {
+        const seconds = Math.ceil(waitMs / 1000);
+        throw new TeamleaderApiError(
+          `Teamleader rate limit reached for this user's connection. Wait about ${seconds} seconds and try again, and avoid many calls in a row.`,
+          429,
+          []
+        );
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+
+  /**
    * Make an API request to Teamleader Focus
    */
   async request<T>(endpoint: string, body?: Record<string, unknown>): Promise<ApiResponse<T>> {
     const url = `${this.config.baseUrl}/${endpoint}`;
     const fetchFn = this.config.fetch || fetch;
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${this.config.accessToken}`,
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    const response = await this.send(fetchFn, url, body ? JSON.stringify(body) : undefined);
 
     // Parse rate limit headers
     this.lastRateLimit = {
@@ -124,15 +159,7 @@ export class TeamleaderClient {
     const url = `${this.config.baseUrl}/${endpoint}`;
     const fetchFn = this.config.fetch || fetch;
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${this.config.accessToken}`,
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
+    const response = await this.send(fetchFn, url, JSON.stringify(body));
 
     // Parse rate limit headers
     this.lastRateLimit = {

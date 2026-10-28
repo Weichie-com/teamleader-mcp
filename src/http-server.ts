@@ -16,6 +16,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer, type ToolOutcome } from './server.js';
 import { log, logToFile } from './log-redaction.js';
+import { callLimitMessage } from './plan-limits.js';
 import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
 import {
@@ -85,12 +86,16 @@ const TEAMLEADER_CLIENT_SECRET = process.env.TEAMLEADER_CLIENT_SECRET ?? '';
 const SESSION_IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
 const SSE_KEEPALIVE_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
 
+// Hard monthly action limits. Agency has a 25,000 fair use limit that only
+// warns (handled by the Laravel app), so it is not blocked here.
 const PLAN_LIMITS: Record<string, number | null> = {
   trial: 25,
   starter: 1000,
   professional: 5000,
-  agency: null, // unlimited
+  agency: null,
 };
+
+
 
 // =============================================================================
 // Types
@@ -594,7 +599,7 @@ async function createApp(): Promise<express.Application> {
             content: [
               {
                 type: 'text',
-                text: `Monthly API call limit reached. Your "${tenant.plan}" plan allows ${planLimit} calls per month and you have used all of them. Please stop making further tool calls in this conversation. The user can upgrade their plan at: ${upgradeUrl}`,
+                text: callLimitMessage(tenant.plan, planLimit, upgradeUrl),
               },
             ],
             isError: true,
@@ -955,7 +960,7 @@ async function createApp(): Promise<express.Application> {
         jsonrpc: '2.0',
         id: requestId,
         result: {
-          content: [{ type: 'text', text: `Monthly API call limit reached on the "${tenant.plan}" plan. Upgrade at: ${upgradeUrl}` }],
+          content: [{ type: 'text', text: callLimitMessage(tenant.plan, planLimit, upgradeUrl) }],
           isError: true,
         },
       });
