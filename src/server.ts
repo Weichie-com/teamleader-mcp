@@ -5,6 +5,7 @@
  * Teamleader Focus API for CRM, invoicing, time tracking and more.
  */
 
+import { buildUploadLink, buildDownloadLink, type FileLinkIssuer } from './file-links.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -1583,7 +1584,7 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_file_download',
-    description: 'Request a temporary download URL for a file. The returned location is short-lived (see expires_at).',
+    description: 'Get a download link for a file. On the hosted server this is a link on teamleadermcp.weichie.app, valid 15 minutes, that streams the file from Teamleader: fetch it with curl (example_curl in the result) so the file never passes through the conversation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1593,6 +1594,20 @@ export const TOOLS = [
     },
   },
 
+  {
+    name: 'teamleader_file_upload_link',
+    description: 'Get a one-time upload link to attach a file (quotation, signed quotation, plan, site photo) to a deal, company, contact or project. Preferred over teamleader_file_upload for anything but tiny files: send the file with plain curl from your shell (example_curl in the result, PUT or POST, no extra headers), so the bytes never pass through the conversation. The link is on teamleadermcp.weichie.app, valid 10 minutes, works once, max 50 MB. Allowed: pdf, png, jpg, jpeg, heic, webp, dwg, dxf, zip, docx, xlsx (content is checked). The upload response returns file_id, subject and name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        subject_type: { type: 'string', enum: ['deal', 'company', 'contact', 'project'], description: 'Entity type to attach the file to' },
+        subject_id: { type: 'string', description: 'Entity UUID to attach the file to' },
+        file_name: { type: 'string', description: 'Name to store in Teamleader, including extension, e.g. Plan gelijkvloers.pdf' },
+        folder: { type: 'string', description: 'Folder name (optional, defaults to General)' },
+      },
+      required: ['subject_type', 'subject_id', 'file_name'],
+    },
+  },
   {
     name: 'teamleader_file_upload',
     description: 'Upload a file (e.g. a quotation PDF) and attach it to a deal, contact, company, invoice, credit note, project or ticket. Pass the file content base64 encoded (max 10 MB).',
@@ -2062,6 +2077,11 @@ export interface ScopeContext {
    * null = calling with the company-wide token.
    */
   actor?: { email: string | null } | null;
+  /**
+   * Issues secret file links on our own domain (hosted server only). Absent
+   * in the stdio CLI, where file_download falls back to Teamleader's own URL.
+   */
+  fileLinks?: FileLinkIssuer;
   /** Called once per tools/call, as soon as the handler starts on it. */
   onToolStart?: (requestId: string | number) => void;
   /** Called once per tools/call, as soon as the handler has an outcome. */
@@ -3030,7 +3050,20 @@ export function createServer(
         }
         case 'teamleader_file_download': {
           const { id } = args as { id: string };
-          const result = await files.downloadFile(client, { id });
+          if (!context.fileLinks) {
+            const result = await files.downloadFile(client, { id });
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+          }
+          // files.info first: proves this connection may see the file before a link exists.
+          const info = await files.fileInfo(client, { id });
+          const result = await buildDownloadLink(context.fileLinks, { ...info.data, id });
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_file_upload_link': {
+          if (!context.fileLinks) {
+            throw new Error('Upload links are only available on the hosted server (teamleadermcp.weichie.app). Use teamleader_file_upload here.');
+          }
+          const result = await buildUploadLink(context.fileLinks, args);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 

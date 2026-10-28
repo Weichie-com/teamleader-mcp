@@ -1,6 +1,10 @@
 # File transfer without base64 in tool input (design, not built)
 
-Status: design only (2026-10-27). Nothing in this document is implemented yet.
+Status: built on 2026-10-28 (branch feat/file-links, hostedmcp feat/tl-mcp-file-links), not deployed.
+What shipped differs from this draft: tool `teamleader_file_upload_link` (no status tool, the upload
+response carries file_id, subject and name), limit 50 MB, type allowlist checked on magic bytes,
+download links valid 15 minutes, both stored as SHA-256 in `file_links`. See
+`src/file-links.ts` and `app/Http/Controllers/FileLinkController.php` in hostedmcp.
 
 ## Problem
 

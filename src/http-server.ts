@@ -17,6 +17,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createServer, type ToolOutcome } from './server.js';
 import { log, logToFile } from './log-redaction.js';
 import { callLimitMessage } from './plan-limits.js';
+import { createMysqlFileLinkIssuer } from './file-links.js';
 import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
 import {
@@ -676,6 +677,7 @@ async function createApp(): Promise<express.Application> {
       const deprecationPhase =
         (process.env.UUID_DEPRECATION_PHASE as 'none' | 'readonly' | 'migrate-only' | undefined) ?? 'none';
       const server = createServer(client, refreshCallback, {
+        fileLinks: createMysqlFileLinkIssuer(pool, { tenantId: tenant.id, userId: null, credentialId: null }, APP_BASE_URL),
         deprecationPhase,
         migrateUrl: MIGRATE_URL,
         deprecationDates: DEPRECATION_DATES,
@@ -1053,6 +1055,12 @@ async function createApp(): Promise<express.Application> {
       const server = createServer(client, refreshCallback, {
         scopes,
         toolAllowlist,
+        // Bound to whose token this session uses, so the upload acts with the same rights.
+        fileLinks: createMysqlFileLinkIssuer(
+          pool,
+          { tenantId: tenant.id, userId: subject.kind === 'user' ? subject.id : null, credentialId: tokenRow.credential_id },
+          APP_BASE_URL
+        ),
         // Marked at the start, not at the outcome: when the client drops the
         // connection first, the response closes before the handler is done,
         // and a mark set only at the outcome made recordCall write a second,
