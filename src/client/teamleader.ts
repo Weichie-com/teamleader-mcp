@@ -113,7 +113,7 @@ export class TeamleaderClient {
       if (attempt >= RATE_LIMIT_RETRIES) {
         const seconds = Math.ceil(waitMs / 1000);
         throw new TeamleaderApiError(
-          `Teamleader rate limit reached for this user's connection. Wait about ${seconds} seconds and try again, and avoid many calls in a row.`,
+          `Teamleader rate limit reached for your company: the limit applies to this integration for the whole Teamleader account, shared by all colleagues. Wait about ${seconds} seconds and try again, and avoid many calls in a row.`,
           429,
           []
         );
