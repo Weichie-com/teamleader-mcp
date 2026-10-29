@@ -354,6 +354,32 @@ export async function mergeDealCustomFields(
 }
 
 /**
+ * Build the lead for deals.update. Teamleader requires lead.customer whenever lead is sent,
+ * so a contact person change without a customer reuses the current customer of the deal.
+ */
+export async function resolveDealLead(
+  client: TeamleaderClient,
+  dealId: string,
+  args: { customer_type?: 'contact' | 'company'; customer_id?: string; contact_person_id?: string }
+): Promise<DealUpdateInput['lead'] | undefined> {
+  const { customer_type, customer_id, contact_person_id } = args;
+  if (!customer_type && !customer_id && !contact_person_id) return undefined;
+  if (!customer_type !== !customer_id) {
+    throw new Error('Send customer_type and customer_id together to change the customer of a deal.');
+  }
+  let customer = customer_type && customer_id ? { type: customer_type, id: customer_id } : undefined;
+  if (!customer) {
+    const current = await client.request<{ lead?: { customer?: { type: 'contact' | 'company'; id: string } } }>(
+      'deals.info',
+      { id: dealId }
+    );
+    customer = current.data?.lead?.customer;
+    if (!customer) throw new Error(`Deal ${dealId} has no customer, send customer_type and customer_id as well.`);
+  }
+  return { customer, ...(contact_person_id ? { contact_person_id } : {}) };
+}
+
+/**
  * Update an existing deal
  */
 export async function updateDeal(

@@ -436,6 +436,7 @@ export const TOOLS = [
         title: { type: 'string', description: 'Deal title (required)' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type (required)' },
         customer_id: { type: 'string', description: 'Customer UUID (required)' },
+        contact_person_id: { type: 'string', description: 'Contact UUID of the contact person at the company (only when customer_type is company). Use teamleader_contacts_list to find it.' },
         summary: { type: 'string', description: 'Deal summary' },
         source_id: { type: 'string', description: 'Deal source UUID' },
         department_id: { type: 'string', description: 'Department UUID' },
@@ -458,6 +459,9 @@ export const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Deal UUID (required)' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'New customer type (send together with customer_id)' },
+        customer_id: { type: 'string', description: 'New customer UUID (send together with customer_type)' },
+        contact_person_id: { type: 'string', description: 'Contact UUID of the contact person at the company. Without customer_type/customer_id the current customer of the deal is kept.' },
         title: { type: 'string', description: 'Deal title' },
         summary: { type: 'string', description: 'Deal summary' },
         source_id: { type: 'string', description: 'Deal source UUID' },
@@ -2433,11 +2437,12 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_deal_create': {
-          const { customer_type, customer_id, estimated_value, ...rest } = args as Record<string, unknown>;
+          const { customer_type, customer_id, contact_person_id, estimated_value, ...rest } = args as Record<string, unknown>;
           const input: deals.DealCreateInput = {
             ...rest as Omit<deals.DealCreateInput, 'lead' | 'estimated_value'>,
             lead: {
               customer: { type: customer_type as 'contact' | 'company', id: customer_id as string },
+              ...(contact_person_id ? { contact_person_id: contact_person_id as string } : {}),
             },
           };
           if (estimated_value) {
@@ -2447,8 +2452,14 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_deal_update': {
-          const { estimated_value, ...rest } = args as Record<string, unknown>;
+          const { customer_type, customer_id, contact_person_id, estimated_value, ...rest } = args as Record<string, unknown>;
           const input: deals.DealUpdateInput = { ...rest as deals.DealUpdateInput };
+          const lead = await deals.resolveDealLead(client, input.id, {
+            customer_type: customer_type as 'contact' | 'company' | undefined,
+            customer_id: customer_id as string | undefined,
+            contact_person_id: contact_person_id as string | undefined,
+          });
+          if (lead) input.lead = lead;
           if (estimated_value) {
             input.estimated_value = { amount: estimated_value as number, currency: 'EUR' };
           }
