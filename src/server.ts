@@ -43,6 +43,7 @@ import * as tasks from './tools/tasks.js';
 import * as files from './tools/files.js';
 import * as lookups from './tools/lookups.js';
 import * as planning from './tools/planning.js';
+import { formatZodError } from './tools/validators.js';
 import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
@@ -647,13 +648,13 @@ export const TOOLS = [
         payment_term_type: { type: 'string', enum: ['cash', 'end_of_month', 'after_invoice_date'] },
         payment_term_days: { type: 'number', description: 'Days for payment term' },
         invoice_date: { type: 'string', description: 'Invoice date (YYYY-MM-DD)' },
-        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Invoice line items' },
+        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Invoice line items' },
         note: { type: 'string', description: 'Invoice note' },
         purchase_order_number: { type: 'string', description: 'Purchase order number (PO number)' },
         for_attention_of_name: { type: 'string', description: 'Name of the person to address the invoice to' },
         for_attention_of_contact_id: { type: 'string', description: 'Contact UUID for attention of (alternative to name)' },
         delivery_date: { type: 'string', description: 'Delivery date (YYYY-MM-DD)' },
-        discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage', 'amount'] }, value: { type: 'number' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts' },
+        discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage'] }, value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts, percentage only (0 to 100). Teamleader does not support a fixed-amount discount on an invoice: for a fixed amount off, add a line with a negative unit_price.' },
         project_id: { type: 'string', description: 'Link to project UUID' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
         custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
@@ -757,7 +758,7 @@ export const TOOLS = [
                     unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] },
                     tax_rate_id: { type: 'string', description: 'Tax rate UUID' },
                     product_id: { type: 'string', description: 'Product UUID' },
-                    discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } },
+                    discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' },
                   },
                   required: ['quantity', 'description', 'unit_price', 'tax_rate_id'],
                 },
@@ -769,7 +770,7 @@ export const TOOLS = [
         invoice_date: { type: 'string', description: 'Invoice date (YYYY-MM-DD)' },
         note: { type: 'string', nullable: true, description: 'Note' },
         delivery_date: { type: 'string', nullable: true, description: 'Delivery date (YYYY-MM-DD)' },
-        discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage', 'amount'] }, value: { type: 'number' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts' },
+        discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage'] }, value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' } }, required: ['type', 'value'] }, description: 'Invoice-level discounts, percentage only (0 to 100). Teamleader does not support a fixed-amount discount on an invoice: for a fixed amount off, add a line with a negative unit_price.' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
         custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field UUID' }, value: { description: 'Value: string, number, boolean (true/false, also "true"/"false") for Yes/No fields, array of strings for multi-select, or {type, id} for linked objects', oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }, { type: 'object' }] } }, required: ['id', 'value'] }, description: 'Custom field values [{id, value}]' },
       },
@@ -1416,7 +1417,7 @@ export const TOOLS = [
         invoicee: { type: 'object', description: 'Customer details: {customer: {type, id}, for_attention_of?} (required)' },
         department_id: { type: 'string', description: 'Department UUID (required)' },
         payment_term: { type: 'object', description: 'Payment term: {type: cash|end_of_month|after_invoice_date, days?} (required)' },
-        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items grouped by section (required)' },
+        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items grouped by section (required)' },
         starts_on: { type: 'string', description: 'Start date YYYY-MM-DD (required)' },
         billing_cycle: { type: 'object', description: 'Billing cycle (required by Teamleader): {periodicity: {unit: week|month|year, period: number}, days_in_advance: 0|7|14|21|28}. Allowed period per unit — week: 1/2/4, month: 1/2/3/4/6, year: 1/2/3. If omitted, derived from repeat_after.' },
         repeat_after: { type: 'object', description: 'Legacy repeat interval: {amount, unit: week|month|year}. Used to derive billing_cycle when billing_cycle is not given (daily not supported).' },
@@ -1441,13 +1442,13 @@ export const TOOLS = [
         invoicee: { type: 'object', description: 'Customer details' },
         department_id: { type: 'string', description: 'Department UUID' },
         payment_term: { type: 'object', description: 'Payment term' },
-        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number' }, type: { type: 'string', enum: ['percentage'] } } }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items' },
+        grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Line items' },
         billing_cycle: { type: 'object', description: 'Billing cycle: {periodicity: {unit: week|month|year, period}, days_in_advance: 0|7|14|21|28}. Can only be changed before invoices exist.' },
         repeat_after: { type: 'object', description: 'Legacy repeat interval; derives billing_cycle when billing_cycle is not given.' },
         invoice_generation: { type: 'object', description: 'Invoice generation: {action: draft|book|book_and_send, ...}.' },
         currency: { type: 'object', description: 'Currency' },
         note: { type: 'string', description: 'Note' },
-        next_renewal_date: { type: 'string', description: 'Next renewal date' },
+        next_renewal_date: { type: 'string', description: 'Next renewal date YYYY-MM-DD' },
         send_automatically: { type: 'boolean', description: 'Auto-send invoices' },
         document_template_id: { type: 'string', description: 'Document template UUID' },
       },
@@ -2614,6 +2615,9 @@ export function createServer(
           if (rest.invoice_date !== undefined) input.invoice_date = rest.invoice_date;
           if (rest.note !== undefined) input.note = rest.note;
           if (rest.delivery_date !== undefined) input.delivery_date = rest.delivery_date;
+          if (rest.discounts !== undefined) input.discounts = rest.discounts;
+          if (rest.custom_fields !== undefined) input.custom_fields = rest.custom_fields;
+          if (rest.document_template_id !== undefined) input.document_template_id = rest.document_template_id;
 
           await invoices.updateInvoice(client, input as invoices.InvoiceUpdateInput);
           return { content: [{ type: 'text', text: 'Invoice updated successfully' }] };
@@ -3327,7 +3331,7 @@ export function createServer(
       if (error instanceof z.ZodError) {
         throw new McpError(
           ErrorCode.InvalidParams,
-          `Validation error: ${error.errors.map((e) => e.message).join(', ')}`
+          `Validation error: ${formatZodError(error)}`
         );
       }
       throw error;
