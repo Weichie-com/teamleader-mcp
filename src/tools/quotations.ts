@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import { CommercialDiscountSchema, IsoDateSchema, LineDiscountSchema } from './validators.js';
 
 // ============================================================================
 // ZOD SCHEMAS
@@ -35,26 +36,9 @@ const PeriodicitySchema = z.object({
   period: z.number(),
 }).nullable().optional();
 
-// Teamleader only accepts percentage discounts (0 to 100), on lines and on
-// the quotation itself. Checked here so the model gets a usable message
-// instead of a bare Teamleader 400.
-const PercentageSchema = (label: string) =>
-  z.number().refine((value) => value >= 0 && value <= 100, (value) => ({
-    message: `${label} value must be a percentage between 0 and 100, got ${value}. Teamleader has no fixed-amount discount: for a fixed amount off, lower the unit_price or add a separate line with a negative unit_price.`,
-  }));
-
 // Teamleader wants expires_after as a calendar date ("2026-11-29") or null,
 // not a duration like "P30D".
-const ExpiryDateSchema = z.string().refine(
-  (value) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-    const date = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-  },
-  (value) => ({
-    message: `expiry.expires_after must be a date in YYYY-MM-DD format (e.g. "2026-11-29") or null, got "${value}". Durations like "P30D" are not accepted: compute the date yourself.`,
-  })
-);
+const ExpiryDateSchema = IsoDateSchema('expiry.expires_after', { nullable: true });
 
 const LineItemSchema = z.object({
   quantity: z.number().positive(),
@@ -63,10 +47,7 @@ const LineItemSchema = z.object({
   unit_of_measure_id: z.string().uuid().optional().nullable(),
   unit_price: UnitPriceSchema,
   tax_rate_id: z.string().uuid(),
-  discount: z.object({
-    value: PercentageSchema('Line discount'),
-    type: z.enum(['percentage']),
-  }).optional(),
+  discount: LineDiscountSchema.optional(),
   product_id: z.string().uuid().optional(),
   purchase_price: MoneySchema.optional().nullable(),
   periodicity: PeriodicitySchema,
@@ -79,13 +60,7 @@ const GroupedLinesSchema = z.object({
   line_items: z.array(LineItemSchema),
 });
 
-const DiscountSchema = z.object({
-  description: z.string().optional(),
-  type: z.enum(['percentage'], {
-    errorMap: () => ({ message: 'Quotation discount type must be "percentage", Teamleader does not support fixed-amount discounts. For a fixed amount off, add a line with a negative unit_price.' }),
-  }),
-  value: PercentageSchema('Quotation discount'),
-});
+const DiscountSchema = CommercialDiscountSchema('Quotation');
 
 const CurrencySchema = z.object({
   code: z.string().default('EUR'),

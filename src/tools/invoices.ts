@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import { CommercialDiscountSchema, IsoDateSchema, LineDiscountSchema } from './validators.js';
 
 // ============================================================================
 // ZOD SCHEMAS
@@ -37,10 +38,7 @@ const LineItemSchema = z.object({
   unit_of_measure_id: z.string().uuid().optional().nullable(),
   unit_price: UnitPriceSchema,
   tax_rate_id: z.string().uuid(),
-  discount: z.object({
-    value: z.number(),
-    type: z.enum(['percentage']),
-  }).optional(),
+  discount: LineDiscountSchema.optional(),
   product_id: z.string().uuid().optional(),
   purchase_price: MoneySchema.optional().nullable(),
 });
@@ -66,6 +64,10 @@ const PaymentTermSchema = z.object({
   type: z.enum(['cash', 'end_of_month', 'after_invoice_date']),
   days: z.number().optional(),
 });
+
+// Invoice-level discounts are percentage only, like quotations (Teamleader
+// docs, invoices.draft and invoices.update: CommercialDiscount).
+const InvoiceDiscountSchema = CommercialDiscountSchema('Invoice');
 
 // Filter schemas
 export const InvoicesListFilterSchema = z.object({
@@ -96,19 +98,15 @@ export const InvoiceDraftSchema = z.object({
   project_id: z.string().uuid().optional(),
   purchase_order_number: z.string().optional(),
   grouped_lines: z.array(GroupedLinesSchema),
-  invoice_date: z.string().optional(),
-  discounts: z.array(z.object({
-    description: z.string(),
-    type: z.enum(['percentage', 'amount']),
-    value: z.number(),
-  })).optional(),
+  invoice_date: IsoDateSchema('invoice_date').optional(),
+  discounts: z.array(InvoiceDiscountSchema).optional(),
   note: z.string().optional(),
   custom_fields: z.array(z.object({
     id: z.string().uuid(),
     value: z.unknown(),
   })).optional(),
   document_template_id: z.string().uuid().optional(),
-  delivery_date: z.string().optional().describe('Delivery date (YYYY-MM-DD)'),
+  delivery_date: IsoDateSchema('delivery_date', { nullable: true }).nullable().optional().describe('Delivery date (YYYY-MM-DD)'),
 }).strict();
 
 export const InvoiceSendSchema = z.object({
@@ -141,19 +139,15 @@ export const InvoiceUpdateSchema = z.object({
   payment_term: PaymentTermSchema.optional(),
   purchase_order_number: z.string().optional().nullable(),
   grouped_lines: z.array(GroupedLinesSchema).optional(),
-  invoice_date: z.string().optional(),
-  discounts: z.array(z.object({
-    description: z.string(),
-    type: z.enum(['percentage', 'amount']),
-    value: z.number(),
-  })).optional(),
+  invoice_date: IsoDateSchema('invoice_date').optional(),
+  discounts: z.array(InvoiceDiscountSchema).optional(),
   note: z.string().optional().nullable(),
   custom_fields: z.array(z.object({
     id: z.string().uuid(),
     value: z.unknown(),
   })).optional(),
   document_template_id: z.string().uuid().optional(),
-  delivery_date: z.string().optional().nullable(),
+  delivery_date: IsoDateSchema('delivery_date', { nullable: true }).optional().nullable(),
 }).strict();
 
 export type InvoicesListFilter = z.infer<typeof InvoicesListFilterSchema>;
@@ -361,6 +355,7 @@ export async function draftInvoice(
   if (validated.note) body.note = validated.note;
   if (validated.custom_fields) body.custom_fields = validated.custom_fields;
   if (validated.document_template_id) body.document_template_id = validated.document_template_id;
+  if (validated.delivery_date !== undefined) body.delivery_date = validated.delivery_date;
   
   return client.create('invoices.draft', body);
 }

@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
+import { IsoDateSchema, LineDiscountSchema } from './validators.js';
 
 // ============================================================================
 // ZOD SCHEMAS
@@ -34,10 +35,7 @@ const LineItemSchema = z.object({
   unit_of_measure_id: z.string().uuid().optional().nullable(),
   unit_price: UnitPriceSchema,
   tax_rate_id: z.string().uuid(),
-  discount: z.object({
-    value: z.number(),
-    type: z.enum(['percentage']),
-  }).optional(),
+  discount: LineDiscountSchema.optional(),
   product_id: z.string().uuid().optional(),
 });
 
@@ -129,11 +127,11 @@ export const SubscriptionCreateSchema = z.object({
   }).optional(),
   grouped_lines: z.array(GroupedLinesSchema),
   note: z.string().optional(),
-  starts_on: z.string().describe('Start date (YYYY-MM-DD)'),
+  starts_on: IsoDateSchema('starts_on').describe('Start date (YYYY-MM-DD)'),
   billing_cycle: BillingCycleSchema.optional().describe('Billing cycle: { periodicity: { unit, period }, days_in_advance }. Required by the Teamleader API; if omitted it is derived from repeat_after.'),
   repeat_after: RepeatAfterSchema.optional().describe('Legacy repeat interval; used to derive billing_cycle when billing_cycle is not given.'),
   invoice_generation: InvoiceGenerationSchema.optional().describe('How invoices are generated: { action: draft|book|book_and_send }. Defaults to { action: "draft" }.'),
-  next_renewal_date: z.string().optional().describe('Next renewal date (YYYY-MM-DD)'),
+  next_renewal_date: IsoDateSchema('next_renewal_date').optional().describe('Next renewal date (YYYY-MM-DD)'),
   send_automatically: z.boolean().optional(),
   document_template_id: z.string().uuid().optional(),
 }).strict();
@@ -153,7 +151,7 @@ export const SubscriptionUpdateSchema = z.object({
   billing_cycle: BillingCycleSchema.optional().describe('Billing cycle: { periodicity: { unit, period }, days_in_advance }. Can only be changed before any invoices exist.'),
   repeat_after: RepeatAfterSchema.optional().describe('Legacy repeat interval; used to derive billing_cycle when billing_cycle is not given.'),
   invoice_generation: InvoiceGenerationSchema.optional(),
-  next_renewal_date: z.string().optional(),
+  next_renewal_date: IsoDateSchema('next_renewal_date').optional(),
   send_automatically: z.boolean().optional(),
   document_template_id: z.string().uuid().optional(),
 }).strict();
