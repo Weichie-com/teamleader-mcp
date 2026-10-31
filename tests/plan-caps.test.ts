@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TeamleaderClient, TeamleaderApiError } from '../src/client/teamleader.js';
-import { callLimitMessage } from '../src/plan-limits.js';
+import { blockedCallParams, callLimitMessage, trialExpiredMessage } from '../src/plan-limits.js';
 
 function reply(status: number, body: unknown, headers: Record<string, string> = {}) {
   return {
@@ -15,8 +15,46 @@ function reply(status: number, body: unknown, headers: Record<string, string> = 
 describe('plan call cap message', () => {
   it('names the limit, the plan and the upgrade url', () => {
     expect(callLimitMessage('starter', 1000, 'https://x.test/billing/upgrade')).toMatch(
-      /^Monthly limit of 1,000 actions reached for plan Starter, upgrade at https:\/\/x\.test\/billing\/upgrade\./
+      /^Monthly limit of 1,000 actions reached for plan Starter\. The user or a company admin can upgrade the plan at https:\/\/x\.test\/billing\/upgrade\./
     );
+  });
+
+  it('says a later retry works after an upgrade and never tells Claude to stop', () => {
+    for (const text of [callLimitMessage('trial', 25, 'https://x.test/u'), trialExpiredMessage('https://x.test/u')]) {
+      expect(text).toContain('After an upgrade the next tool call works immediately');
+      expect(text).toContain('Retrying right now without an upgrade will not help');
+      expect(text).toContain('https://x.test/u');
+      expect(text).not.toMatch(/stop making|further tool calls/i);
+    }
+  });
+});
+
+describe('blocked call record', () => {
+  it('maps a blocked call to the insert parameters in column order', () => {
+    const params = blockedCallParams(
+      {
+        tenantId: 'tenant-1',
+        credentialId: 'cred-1',
+        userId: 60,
+        toolName: 'teamleader_contacts_list',
+        plan: 'trial',
+        reason: 'plan_limit',
+        callLimit: 25,
+        callsUsed: 25,
+      },
+      new Date('2026-10-30T09:08:00.123Z')
+    );
+    expect(params).toEqual([
+      'tenant-1', 'cred-1', 60, 'teamleader_contacts_list', 'trial', 'plan_limit', 25, 25, '2026-10-30 09:08:00',
+    ]);
+  });
+
+  it('keeps unknown credential, user and tool as null', () => {
+    const params = blockedCallParams({
+      tenantId: 't', credentialId: null, userId: null, toolName: null,
+      plan: 'trial', reason: 'trial_expired', callLimit: 25, callsUsed: 3,
+    });
+    expect(params.slice(1, 4)).toEqual([null, null, null]);
   });
 });
 

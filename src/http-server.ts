@@ -16,7 +16,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer, type ToolOutcome } from './server.js';
 import { log, logToFile } from './log-redaction.js';
-import { callLimitMessage } from './plan-limits.js';
+import { blockedCallParams, callLimitMessage, trialExpiredMessage, type BlockedCall } from './plan-limits.js';
 import { createMysqlFileLinkIssuer } from './file-links.js';
 import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
@@ -287,6 +287,16 @@ async function incrementCallCount(tenantId: string): Promise<void> {
     'UPDATE tenants SET calls_this_month = calls_this_month + 1 WHERE id = ?',
     [tenantId]
   );
+}
+
+/** Record a tool call refused by the plan (limit or expired trial). Never throws. */
+function recordBlockedCall(call: BlockedCall): void {
+  pool
+    .execute(
+      'INSERT INTO blocked_tool_calls (tenant_id, credential_id, user_id, tool_name, plan, reason, call_limit, calls_used, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      blockedCallParams(call)
+    )
+    .catch((err) => log(`Failed to record blocked call: ${err}`));
 }
 
 /**
@@ -570,6 +580,16 @@ async function createApp(): Promise<express.Application> {
         if (isToolsCall(req.body)) {
           const requestId = (req.body as Record<string, unknown>).id ?? null;
           const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
+          recordBlockedCall({
+            tenantId: tenant.id,
+            credentialId: null,
+            userId: null,
+            toolName: toolNameOf(req.body),
+            plan: tenant.plan,
+            reason: 'trial_expired',
+            callLimit: PLAN_LIMITS.trial,
+            callsUsed: tenant.calls_this_month,
+          });
           res.status(200).json({
             jsonrpc: '2.0',
             id: requestId,
@@ -577,7 +597,7 @@ async function createApp(): Promise<express.Application> {
               content: [
                 {
                   type: 'text',
-                  text: `Your 14-day trial has expired. Please subscribe to a plan to continue using Teamleader MCP. The user can choose a plan at: ${upgradeUrl}`,
+                  text: trialExpiredMessage(upgradeUrl),
                 },
               ],
               isError: true,
@@ -593,6 +613,16 @@ async function createApp(): Promise<express.Application> {
         // Return a proper JSON-RPC response so Claude Desktop understands the error
         const requestId = (req.body as Record<string, unknown>).id ?? null;
         const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
+        recordBlockedCall({
+          tenantId: tenant.id,
+          credentialId: null,
+          userId: null,
+          toolName: toolNameOf(req.body),
+          plan: tenant.plan,
+          reason: 'plan_limit',
+          callLimit: planLimit,
+          callsUsed: tenant.calls_this_month,
+        });
         res.status(200).json({
           jsonrpc: '2.0',
           id: requestId,
@@ -958,6 +988,16 @@ async function createApp(): Promise<express.Application> {
     if (isToolsCall(req.body) && planLimit !== null && tenant.calls_this_month >= planLimit) {
       const requestId = (req.body as Record<string, unknown>).id ?? null;
       const upgradeUrl = `${APP_BASE_URL}/billing/upgrade`;
+      recordBlockedCall({
+        tenantId: tenant.id,
+        credentialId: tokenRow.credential_id,
+        userId: (tokenRow.user_id as number | null) ?? null,
+        toolName: toolNameOf(req.body),
+        plan: tenant.plan,
+        reason: 'plan_limit',
+        callLimit: planLimit,
+        callsUsed: tenant.calls_this_month,
+      });
       res.status(200).json({
         jsonrpc: '2.0',
         id: requestId,
