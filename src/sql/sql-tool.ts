@@ -159,7 +159,7 @@ export async function runSqlSchemaTool(addon: SqlAddon): Promise<ToolResult> {
       `SELECT c.table_name, c.column_name, c.data_type
          FROM information_schema.columns c
          JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-        WHERE c.table_schema = $1 AND t.table_type IN ('BASE TABLE', 'VIEW') AND c.table_name <> 'sync_state'
+        WHERE c.table_schema = $1 AND t.table_type IN ('BASE TABLE', 'VIEW') AND c.table_name NOT IN ('sync_state', 'schema_migrations')
         ORDER BY c.table_name, c.ordinal_position`,
       [MIRROR_SCHEMA],
     );
