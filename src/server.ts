@@ -8,6 +8,7 @@
 import { buildUploadLink, buildDownloadLink, type FileLinkIssuer } from './file-links.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { SQL_TOOLS, SQL_TOOL_NAMES, runSqlTool, runSqlSchemaTool, type SqlAddon } from './sql/sql-tool.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -2087,6 +2088,11 @@ export interface ScopeContext {
    * in the stdio CLI, where file_download falls back to Teamleader's own URL.
    */
   fileLinks?: FileLinkIssuer;
+  /**
+   * Teamleader SQL add-on. Present only when the tenant has the add-on
+   * active; the SQL tools are listed and callable only then.
+   */
+  sqlAddon?: SqlAddon;
   /** Called once per tools/call, as soon as the handler starts on it. */
   onToolStart?: (requestId: string | number) => void;
   /** Called once per tools/call, as soon as the handler has an outcome. */
@@ -2197,6 +2203,9 @@ export function createServer(
     }
 
     let tools = TOOLS as Array<{ name: string; description: string; inputSchema: unknown }>;
+    if (context.sqlAddon) {
+      tools = [...tools, ...SQL_TOOLS];
+    }
 
     // Scope-based filtering (only when a scope set was provided).
     if (context.scopes !== undefined) {
@@ -2270,6 +2279,19 @@ export function createServer(
             : `Tool "${name}" requires scope "${decision.needed}" which this token does not have.`;
         return { content: [{ type: 'text', text: detail }], isError: true };
       }
+    }
+
+    // SQL add-on tools never touch the Teamleader API, only the tenant's mirror.
+    if ((SQL_TOOL_NAMES as readonly string[]).includes(name)) {
+      if (!context.sqlAddon) {
+        return {
+          content: [{ type: 'text', text: `Tool "${name}" is not available: the SQL add-on is not active for this account.` }],
+          isError: true,
+        };
+      }
+      return name === 'teamleader_sql'
+        ? runSqlTool(context.sqlAddon, args)
+        : runSqlSchemaTool(context.sqlAddon);
     }
 
     // Wrap entire tool execution for automatic retry on 401

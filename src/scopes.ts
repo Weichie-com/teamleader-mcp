@@ -179,6 +179,10 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_teams_list: { group: 'admin', mode: 'read' },
   teamleader_departments_list: { group: 'admin', mode: 'read' },
 
+  // SQL add-on (read-only mirror). Only listed when the tenant has the add-on active.
+  teamleader_sql: { group: 'crm', mode: 'read' },
+  teamleader_sql_schema: { group: 'crm', mode: 'read' },
+
   // Widgets (MCP Apps)
   teamleader_show_deal_pipeline_ui: { group: 'crm', mode: 'read' },
 };

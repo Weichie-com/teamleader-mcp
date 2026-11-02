@@ -38,6 +38,7 @@ import {
 import { TokenRefresher, type TokenSubject } from './auth/token-refresh.js';
 import { createMysqlTokenStore } from './auth/token-store.js';
 import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
+import { readerPool, type SqlAddon, type SqlAuditEntry } from './sql/sql-tool.js';
 import { classifyApiCall, chunkToBuffer, rpcMethodOf, type CallClassification } from './call-classification.js';
 
 // =============================================================================
@@ -279,6 +280,42 @@ async function writeAuditLog(entry: {
     'INSERT INTO mcp_audit_log (tenant_id, credential_id, tool_name, status, response_ms, error_code, error_detail, endpoint_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [entry.tenantId, entry.credentialId, entry.toolName, entry.status, entry.responseMs, entry.errorCode, entry.status === 'ok' ? null : entry.errorDetail ?? null, entry.endpointKind, now]
   );
+}
+
+/**
+ * SQL add-on for a tenant, or undefined when it is off, not active yet, or
+ * the columns do not exist (an app that has not run the migration). The
+ * read-only connection string is stored Laravel-encrypted on the tenant.
+ */
+async function loadSqlAddon(
+  tenantId: string,
+  userId: number | null,
+  credentialId: string | null,
+): Promise<SqlAddon | undefined> {
+  try {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      'SELECT sql_addon_enabled, sql_addon_status, sql_addon_reader_dsn FROM tenants WHERE id = ?',
+      [tenantId]
+    );
+    const row = rows[0];
+    if (!row || !row.sql_addon_enabled || row.sql_addon_status !== 'active' || !row.sql_addon_reader_dsn) return undefined;
+    const dsn = laravelDecrypt(row.sql_addon_reader_dsn as string, APP_KEY);
+    return { tenantId, userId, credentialId, db: readerPool(dsn), onAudit: writeSqlQueryLog };
+  } catch (err) {
+    log(`SQL add-on lookup failed for tenant ${tenantId}: ${err}`);
+    return undefined;
+  }
+}
+
+/** One sql_query_log row per teamleader_sql call. The SQL itself is stored as a hash only. Never throws. */
+function writeSqlQueryLog(entry: SqlAuditEntry): void {
+  const now = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, '');
+  pool
+    .execute(
+      'INSERT INTO sql_query_log (tenant_id, user_id, credential_id, query_hash, row_count, duration_ms, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [entry.tenantId, entry.userId, entry.credentialId, entry.queryHash, entry.rows, entry.ms, entry.status, entry.error, now]
+    )
+    .catch((err) => log(`Failed to write sql_query_log: ${err}`));
 }
 
 async function incrementCallCount(tenantId: string): Promise<void> {
@@ -705,8 +742,10 @@ async function createApp(): Promise<express.Application> {
       // without a deploy.
       const deprecationPhase =
         (process.env.UUID_DEPRECATION_PHASE as 'none' | 'readonly' | 'migrate-only' | undefined) ?? 'none';
+      const sqlAddon = await loadSqlAddon(tenant.id, null, null);
       const server = createServer(client, refreshCallback, {
         fileLinks: createMysqlFileLinkIssuer(pool, { tenantId: tenant.id, userId: null, credentialId: null }, APP_BASE_URL),
+        sqlAddon,
         deprecationPhase,
         migrateUrl: MIGRATE_URL,
         deprecationDates: DEPRECATION_DATES,
@@ -1117,7 +1156,13 @@ async function createApp(): Promise<express.Application> {
       const refreshCallback = (): Promise<string> => refreshTeamleaderToken(subject);
 
       const auditedRequests = new Set<string | number>();
+      const sqlAddon = await loadSqlAddon(
+        tenant.id,
+        subject.kind === 'user' ? subject.id : null,
+        tokenRow.credential_id
+      );
       const server = createServer(client, refreshCallback, {
+        sqlAddon,
         scopes,
         toolAllowlist,
         // Bound to whose token this session uses, so the upload acts with the same rights.
