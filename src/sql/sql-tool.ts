@@ -63,7 +63,7 @@ export interface SqlAuditEntry {
   queryHash: string;
   rows: number;
   ms: number;
-  status: 'ok' | 'rejected' | 'error';
+  status: 'ok' | 'rejected' | 'error' | 'denied';
   error: string | null;
 }
 
@@ -88,6 +88,39 @@ export interface SqlAddon {
    * takes effect in open MCP sessions too. Absent = always active.
    */
   isActive?: () => Promise<boolean>;
+  /**
+   * Whether the person behind this credential may use SQL: a tenant admin,
+   * or a colleague with SQL access granted. Re-checked on every tools/list
+   * and every SQL call, never cached, so a revoke works on the next call.
+   * Required, so a caller that forgets it fails closed.
+   */
+  hasAccess: () => Promise<boolean>;
+}
+
+export const SQL_NO_ACCESS_MESSAGE =
+  'You have no SQL access on this account. Ask a Teamleader MCP admin of your company to turn on "SQL access" for you in the dashboard.';
+
+/** Evaluate the add-on and the caller's access in one go. Any lookup error counts as no. */
+export async function sqlAccessDecision(addon: SqlAddon | undefined): Promise<'inactive' | 'denied' | 'ok'> {
+  if (!addon) return 'inactive';
+  const active = await (addon.isActive?.() ?? Promise.resolve(true)).catch(() => false);
+  if (!active) return 'inactive';
+  const allowed = await addon.hasAccess().catch(() => false);
+  return allowed ? 'ok' : 'denied';
+}
+
+/** Log a refused call in sql_query_log as denied. The SQL text is hashed like any other call. */
+export function auditDenied(addon: SqlAddon, args: Record<string, unknown> | undefined): void {
+  addon.onAudit?.({
+    tenantId: addon.tenantId,
+    userId: addon.userId,
+    credentialId: addon.credentialId,
+    queryHash: hashQuery(typeof args?.query === 'string' ? args.query : ''),
+    rows: 0,
+    ms: 0,
+    status: 'denied',
+    error: 'no SQL access for this user',
+  });
 }
 
 /**

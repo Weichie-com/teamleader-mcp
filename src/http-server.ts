@@ -291,6 +291,7 @@ async function loadSqlAddon(
   tenantId: string,
   userId: number | null,
   credentialId: string | null,
+  accessUserId: number | null,
 ): Promise<SqlAddon | undefined> {
   try {
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -315,10 +316,34 @@ async function loadSqlAddon(
         );
         return !!r[0]?.sql_addon_enabled && r[0]?.sql_addon_status === 'active';
       },
+      // The mirror ignores per-user Teamleader rights, so only tenant admins
+      // and colleagues with sql_access may query it. Read fresh on every call.
+      hasAccess: () => userHasSqlAccess(accessUserId, tenantId),
     };
   } catch (err) {
     log(`SQL add-on lookup failed for tenant ${tenantId}: ${err}`);
     return undefined;
+  }
+}
+
+/**
+ * Same rule as User::hasSqlAccess in the Laravel app: the credential's own
+ * user, still in this tenant, and either a tenant admin or flagged. No user
+ * (legacy UUID endpoint, tenant-level credential) or any lookup error = no.
+ */
+async function userHasSqlAccess(userId: number | null, tenantId: string): Promise<boolean> {
+  if (userId === null) return false;
+  try {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      'SELECT tenant_id, tenant_role, sql_access FROM users WHERE id = ?',
+      [userId]
+    );
+    const u = rows[0];
+    if (!u || u.tenant_id !== tenantId) return false;
+    return u.tenant_role === 'admin' || !!u.sql_access;
+  } catch (err) {
+    log(`SQL access lookup failed for user ${userId}: ${err}`);
+    return false;
   }
 }
 
@@ -757,7 +782,8 @@ async function createApp(): Promise<express.Application> {
       // without a deploy.
       const deprecationPhase =
         (process.env.UUID_DEPRECATION_PHASE as 'none' | 'readonly' | 'migrate-only' | undefined) ?? 'none';
-      const sqlAddon = await loadSqlAddon(tenant.id, null, null);
+      // Legacy UUID URLs carry no user, so SQL is never offered there.
+      const sqlAddon = await loadSqlAddon(tenant.id, null, null, null);
       const server = createServer(client, refreshCallback, {
         fileLinks: createMysqlFileLinkIssuer(pool, { tenantId: tenant.id, userId: null, credentialId: null }, APP_BASE_URL),
         sqlAddon,
@@ -1174,7 +1200,10 @@ async function createApp(): Promise<express.Application> {
       const sqlAddon = await loadSqlAddon(
         tenant.id,
         subject.kind === 'user' ? subject.id : null,
-        tokenRow.credential_id
+        tokenRow.credential_id,
+        // Access follows the person the credential belongs to, also when the
+        // session falls back to the tenant token.
+        (tokenRow.user_id as number | null) ?? null
       );
       const server = createServer(client, refreshCallback, {
         sqlAddon,

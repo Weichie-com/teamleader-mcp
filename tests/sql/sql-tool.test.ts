@@ -16,6 +16,97 @@ const fakeAddon = (): SqlAddon => ({
   userId: 3,
   credentialId: 'c1',
   db: { connect: async () => ({ query: async () => ({ rows: [{ n: 1 }] }), release: () => {} }) },
+  hasAccess: async () => true,
+});
+
+const listNames = async (context: ScopeContext): Promise<string[]> =>
+  (await handlers(context).get('tools/list')!({ method: 'tools/list', params: {} }, {})).tools.map((t: { name: string }) => t.name);
+
+/**
+ * Per-user SQL access. The in-memory "users" row mirrors what
+ * userHasSqlAccess in http-server.ts reads: tenant admins always, others
+ * only with sql_access. The decision is re-read on every list and call.
+ */
+describe('SQL access per user', () => {
+  type Row = { tenant_id: string; tenant_role: 'admin' | 'member'; sql_access: boolean };
+  const accessFor = (row: Row) => async () => row.tenant_id === 't1' && (row.tenant_role === 'admin' || row.sql_access);
+  const addonFor = (row: Row, audits: SqlAuditEntry[] = [], active = () => true): SqlAddon => ({
+    ...fakeAddon(),
+    hasAccess: accessFor(row),
+    isActive: async () => active(),
+    onAudit: (e) => audits.push(e),
+  });
+  const callSql = (context: ScopeContext, name = 'teamleader_sql') =>
+    handlers(context).get('tools/call')!({ method: 'tools/call', params: { name, arguments: { query: 'SELECT 1' } } }, { requestId: 9 });
+
+  it('a member without the flag sees no SQL tools and a direct call is denied and logged', async () => {
+    const audits: SqlAuditEntry[] = [];
+    const ctx = { sqlAddon: addonFor({ tenant_id: 't1', tenant_role: 'member', sql_access: false }, audits), scopes: ['tl:crm.read'] };
+    const names = await listNames(ctx);
+    expect(names).not.toContain('teamleader_sql');
+    expect(names).not.toContain('teamleader_sql_schema');
+    for (const tool of ['teamleader_sql', 'teamleader_sql_schema']) {
+      const res = await callSql(ctx, tool);
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toMatch(/no SQL access.*Ask .*admin/);
+    }
+    expect(audits).toHaveLength(2);
+    expect(audits[0]).toMatchObject({ tenantId: 't1', userId: 3, credentialId: 'c1', status: 'denied', rows: 0 });
+    expect(audits[0].queryHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a member with the flag gets the tools and can call them', async () => {
+    const ctx = { sqlAddon: addonFor({ tenant_id: 't1', tenant_role: 'member', sql_access: true }) };
+    expect(await listNames(ctx)).toContain('teamleader_sql');
+    expect((await callSql(ctx)).isError).toBeFalsy();
+  });
+
+  it('a tenant admin gets the tools without the flag', async () => {
+    const ctx = { sqlAddon: addonFor({ tenant_id: 't1', tenant_role: 'admin', sql_access: false }) };
+    expect(await listNames(ctx)).toContain('teamleader_sql_schema');
+    expect((await callSql(ctx)).isError).toBeFalsy();
+  });
+
+  it('a user moved to another tenant is denied', async () => {
+    const ctx = { sqlAddon: addonFor({ tenant_id: 't2', tenant_role: 'admin', sql_access: true }) };
+    expect(await listNames(ctx)).not.toContain('teamleader_sql');
+    expect((await callSql(ctx)).content[0].text).toMatch(/no SQL access/);
+  });
+
+  it('revoking the flag takes effect on the next call in the same session', async () => {
+    const audits: SqlAuditEntry[] = [];
+    const row: Row = { tenant_id: 't1', tenant_role: 'member', sql_access: true };
+    const ctx = { sqlAddon: addonFor(row, audits) };
+    const h = handlers(ctx);
+    const call = () => h.get('tools/call')!({ method: 'tools/call', params: { name: 'teamleader_sql', arguments: { query: 'SELECT 1' } } }, { requestId: 10 });
+    expect((await call()).isError).toBeFalsy();
+    row.sql_access = false;
+    const res = await call();
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/no SQL access/);
+    const list = await h.get('tools/list')!({ method: 'tools/list', params: {} }, {});
+    expect(list.tools.map((t: { name: string }) => t.name)).not.toContain('teamleader_sql');
+    expect(audits.map((a) => a.status)).toEqual(['ok', 'denied']);
+  });
+
+  it('an inactive add-on denies everyone, admins included', async () => {
+    for (const row of [
+      { tenant_id: 't1', tenant_role: 'admin', sql_access: true },
+      { tenant_id: 't1', tenant_role: 'member', sql_access: true },
+    ] as Row[]) {
+      const ctx = { sqlAddon: addonFor(row, [], () => false) };
+      expect(await listNames(ctx)).not.toContain('teamleader_sql');
+      const res = await callSql(ctx);
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toMatch(/not active/);
+    }
+  });
+
+  it('a failing access lookup fails closed', async () => {
+    const ctx = { sqlAddon: { ...fakeAddon(), hasAccess: async () => { throw new Error('db down'); } } };
+    expect(await listNames(ctx)).not.toContain('teamleader_sql');
+    expect((await callSql(ctx)).content[0].text).toMatch(/no SQL access/);
+  });
 });
 
 describe('SQL tool registration', () => {

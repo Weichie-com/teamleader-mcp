@@ -8,7 +8,7 @@
 import { buildUploadLink, buildDownloadLink, type FileLinkIssuer } from './file-links.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { SQL_TOOLS, SQL_TOOL_NAMES, runSqlTool, runSqlSchemaTool, type SqlAddon } from './sql/sql-tool.js';
+import { SQL_TOOLS, SQL_TOOL_NAMES, SQL_NO_ACCESS_MESSAGE, auditDenied, runSqlTool, runSqlSchemaTool, sqlAccessDecision, type SqlAddon } from './sql/sql-tool.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -2203,7 +2203,9 @@ export function createServer(
     }
 
     let tools = TOOLS as Array<{ name: string; description: string; inputSchema: unknown }>;
-    if (context.sqlAddon) {
+    // Listed only while the add-on is active and this person may use SQL;
+    // checked on every tools/list, never remembered from the session start.
+    if (context.sqlAddon && (await sqlAccessDecision(context.sqlAddon)) === 'ok') {
       tools = [...tools, ...SQL_TOOLS];
     }
 
@@ -2283,14 +2285,16 @@ export function createServer(
 
     // SQL add-on tools never touch the Teamleader API, only the tenant's mirror.
     if ((SQL_TOOL_NAMES as readonly string[]).includes(name)) {
-      const addonActive = context.sqlAddon
-        ? await (context.sqlAddon.isActive?.() ?? Promise.resolve(true)).catch(() => false)
-        : false;
-      if (!context.sqlAddon || !addonActive) {
+      const decision = await sqlAccessDecision(context.sqlAddon);
+      if (!context.sqlAddon || decision === 'inactive') {
         return {
           content: [{ type: 'text', text: `Tool "${name}" is not available: the SQL add-on is not active for this account.` }],
           isError: true,
         };
+      }
+      if (decision === 'denied') {
+        auditDenied(context.sqlAddon, args);
+        return { content: [{ type: 'text', text: SQL_NO_ACCESS_MESSAGE }], isError: true };
       }
       return name === 'teamleader_sql'
         ? runSqlTool(context.sqlAddon, args)
