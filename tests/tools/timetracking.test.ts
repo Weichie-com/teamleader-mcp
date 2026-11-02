@@ -399,10 +399,9 @@ describe('Time Tracking Tools', () => {
       it('should accept duration as positive integer', () => {
         const result = TimeTrackingAddSchema.parse({
           started_at: '2026-01-31T09:00:00+01:00',
-          ended_at: '2026-01-31T12:00:00+01:00',
           duration: 3600,
         });
-        expect(result.duration).toBe(3600);
+        expect(result).toMatchObject({ started_at: '2026-01-31T09:00:00+01:00', duration: 3600 });
       });
 
       it('should reject negative duration', () => {

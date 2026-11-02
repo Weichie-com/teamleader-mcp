@@ -16,13 +16,19 @@ import type { TeamleaderClient, ApiResponse } from '../client/teamleader.js';
 // ZOD SCHEMAS
 // ============================================================================
 
+const UserStatusSchema = z.enum(['active', 'deactivated']);
+
 export const UsersListFilterSchema = z.object({
   ids: z.array(z.string().uuid()).optional().describe('Filter by user UUIDs'),
   term: z.string().optional().describe('Search term to filter users'),
-  status: z.enum(['active', 'deactivated']).optional().describe('Filter by user status'),
+  // users.list wants filter.status as an array; the model may send one value or an array
+  status: z.union([UserStatusSchema, z.array(UserStatusSchema).min(1)])
+    .transform((v) => (Array.isArray(v) ? v : [v]))
+    .optional()
+    .describe('Filter by user status, one value or an array'),
 }).strict();
 
-export type UsersListFilter = z.infer<typeof UsersListFilterSchema>;
+export type UsersListFilter = z.input<typeof UsersListFilterSchema>;
 
 // ============================================================================
 // RESPONSE TYPES

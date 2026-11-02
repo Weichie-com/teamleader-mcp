@@ -273,11 +273,12 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_companies_list',
-    description: 'List companies from Teamleader Focus. Can filter by name, VAT number, or tags. Supports sorting and pagination.',
+    description: 'List companies from Teamleader Focus. Search by name, VAT number, email or phone with term (name is accepted as an alias of term). Can also filter by VAT number, tags and status. Supports sorting and pagination.',
     inputSchema: {
       type: 'object',
       properties: {
         term: { type: 'string', description: 'Search term (name, VAT, email, phone)' },
+        name: { type: 'string', description: 'Company name to search for (alias of term)' },
         vat_number: { type: 'string', description: 'Filter by VAT number' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Filter by tags' },
         status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
@@ -1072,8 +1073,8 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        started_at: { type: 'string', description: 'Start datetime (ISO 8601, required)' },
-        ended_at: { type: 'string', description: 'End datetime (ISO 8601)' },
+        started_at: { type: 'string', description: 'Start datetime (ISO 8601). Give it with ended_at or duration' },
+        ended_at: { type: 'string', description: 'End datetime (ISO 8601). Leave out when you give duration' },
         duration: { type: 'number', description: 'Duration in seconds (alternative to ended_at)' },
         description: { type: 'string', description: 'Work description' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
@@ -1083,7 +1084,6 @@ export const TOOLS = [
         subject_id: { type: 'string', description: 'Subject UUID' },
         invoiceable: { type: 'boolean', description: 'Is this billable? (default: true; only applied when linked to a billable subject)' },
       },
-      required: ['started_at'],
     },
   },
   {
@@ -1224,10 +1224,13 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_projects_list',
-    description: 'List projects from Teamleader Focus (new projects module). Can filter by status, customer, or deal.',
+    description: 'List projects from Teamleader Focus (new projects module). Can filter by status, customer (customer_type + customer_id, or customers), deal or quotation, or search with term.',
     inputSchema: {
       type: 'object',
       properties: {
+        customer_type: { type: 'string', enum: ['company', 'contact'], description: 'Customer type, used with customer_id' },
+        customer_id: { type: 'string', description: 'Customer UUID (company or contact), used with customer_type' },
+        customers: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['company', 'contact'] }, id: { type: 'string' } }, required: ['type', 'id'] }, description: 'Filter by several customers' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Filter by project UUIDs' },
         status: { type: 'string', enum: ['open', 'planned', 'running', 'overdue', 'over_budget', 'closed'], description: 'Filter by status' },
         term: { type: 'string', description: 'Search term (project number, title, customer, assignee, owner names)' },
@@ -1650,7 +1653,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         term: { type: 'string', description: 'Search term' },
-        status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status' },
+        status: { type: 'string', enum: ['active', 'deactivated'], description: 'Filter by status (a single value; an array is accepted too)' },
         page_size: { type: 'number', description: 'Results per page (default: 20)' },
         page_number: { type: 'number', description: 'Page number (default: 1)' },
       },
@@ -2399,7 +2402,9 @@ export function createServer(
         // COMPANIES TOOLS
         // =====================================================================
         case 'teamleader_companies_list': {
-          const { sort_by, sort_order, page_size, page_number, ...rest } = args as Record<string, unknown>;
+          const { sort_by, sort_order, page_size, page_number, name, ...rest } = args as Record<string, unknown>;
+          // companies.list has no name filter; term searches the name (official API spec)
+          if (name !== undefined && rest.term === undefined) rest.term = name;
           const filter = rest as companies.CompaniesListFilter;
           const page = (page_size || page_number) ? { size: page_size as number || 20, number: page_number as number || 1 } : undefined;
           const sort = sort_by ? [{ field: sort_by as 'name' | 'added_at' | 'updated_at', order: (sort_order as 'asc' | 'desc') || 'asc' }] : undefined;
@@ -2857,6 +2862,9 @@ export function createServer(
         // =====================================================================
         case 'teamleader_timer_current': {
           const result = await timetracking.getCurrentTimer(client);
+          if (result.data === null || result.data === undefined) {
+            return { content: [{ type: 'text', text: JSON.stringify({ data: null, message: 'No timer is running' }, null, 2) }] };
+          }
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_timer_start': {
@@ -2917,7 +2925,15 @@ export function createServer(
         // PROJECTS V2 TOOLS (New Projects Module)
         // =====================================================================
         case 'teamleader_projects_list': {
-          const filter = args as projectsV2.ProjectsListFilter;
+          const { customer_type, customer_id, ...rest } = args as Record<string, unknown>;
+          const filter = rest as projectsV2.ProjectsListFilter;
+          if (customer_id !== undefined || customer_type !== undefined) {
+            if (!customer_id || !customer_type) {
+              throw new McpError(ErrorCode.InvalidParams, 'Validation error: customer_type and customer_id go together: give both, for example customer_type "company" with the company UUID');
+            }
+            const customer = { type: customer_type as 'company' | 'contact', id: customer_id as string };
+            filter.customers = [...(filter.customers ?? []), customer];
+          }
           const result = await projectsV2.projectsList(client, filter);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }

@@ -10,6 +10,7 @@
  */
 
 import { z } from 'zod';
+import { TeamleaderApiError } from '../client/teamleader.js';
 import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/teamleader.js';
 import { dateTimeFilter } from './date-filter.js';
 
@@ -51,14 +52,33 @@ export const TimeTrackingListFilterSchema = z.object({
 export const TimeTrackingAddSchema = z.object({
   user_id: z.string().uuid().optional().describe('When not provided, tracks time for current user'),
   work_type_id: z.string().uuid().optional(),
-  started_on: z.string().optional().describe('Date in YYYY-MM-DD format'),
-  started_at: z.string().describe('ISO 8601 datetime'),
-  ended_at: z.string().describe('ISO 8601 datetime'),
+  started_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'started_on must be a date in YYYY-MM-DD format').optional().describe('Date in YYYY-MM-DD format, used with duration instead of started_at'),
+  started_at: z.string().optional().describe('ISO 8601 datetime'),
+  ended_at: z.string().optional().describe('ISO 8601 datetime'),
   duration: z.number().int().positive().optional().describe('Duration in seconds, used when ended_at is not provided'),
   description: z.string().optional(),
   subject: AddSubjectSchema.optional(),
   invoiceable: z.boolean().optional().default(true),
-}).strict();
+}).strict()
+  .refine((v) => v.started_at !== undefined || v.started_on !== undefined, {
+    message: 'Give started_at (with ended_at or duration) or started_on (with duration)',
+    path: ['started_at'],
+  })
+  .refine((v) => v.ended_at !== undefined || v.duration !== undefined, {
+    message: 'Give ended_at or duration (in seconds)',
+    path: ['ended_at'],
+  })
+  .refine((v) => v.started_at !== undefined || v.ended_at === undefined, {
+    message: 'ended_at needs started_at; with started_on use duration',
+    path: ['ended_at'],
+  })
+  // timeTracking.add takes one of three bodies (official API spec):
+  // started_at + ended_at, started_at + duration, or started_on + duration.
+  .transform(({ started_at, started_on, ended_at, duration, ...rest }) => {
+    if (started_at !== undefined && ended_at !== undefined) return { ...rest, started_at, ended_at };
+    if (started_at !== undefined) return { ...rest, started_at, duration: duration as number };
+    return { ...rest, started_on: started_on as string, duration: duration as number };
+  });
 
 // Schema for updating a time tracking entry
 export const TimeTrackingUpdateSchema = z.object({
@@ -73,7 +93,7 @@ export const TimeTrackingUpdateSchema = z.object({
 }).strict();
 
 export type TimeTrackingListFilter = z.input<typeof TimeTrackingListFilterSchema>;
-export type TimeTrackingAddInput = z.infer<typeof TimeTrackingAddSchema>;
+export type TimeTrackingAddInput = z.input<typeof TimeTrackingAddSchema>;
 export type TimeTrackingUpdateInput = z.infer<typeof TimeTrackingUpdateSchema>;
 export type AddSubjectType = (typeof ADD_SUBJECT_TYPES)[number];
 export type SubjectType = (typeof SUBJECT_TYPES)[number];
@@ -245,7 +265,15 @@ export async function deleteTimeTracking(
 export async function getCurrentTimer(
   client: TeamleaderClient
 ): Promise<ApiResponse<TimeTracking | null>> {
-  return client.request<TimeTracking | null>('timers.current', {});
+  try {
+    return await client.request<TimeTracking | null>('timers.current', {});
+  } catch (error) {
+    // Teamleader answers 404 "You have no running timer" when nothing runs: that is an empty result
+    if (error instanceof TeamleaderApiError && error.status === 404) {
+      return { data: null };
+    }
+    throw error;
+  }
 }
 
 /**
