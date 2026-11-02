@@ -16,7 +16,14 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createServer, type ToolOutcome } from './server.js';
 import { log, logToFile } from './log-redaction.js';
-import { blockedCallParams, callLimitMessage, trialExpiredMessage, type BlockedCall } from './plan-limits.js';
+import {
+  PLAN_LIMITS,
+  blockedCallParams,
+  callLimitMessage,
+  isTrialExpired,
+  trialExpiredMessage,
+  type BlockedCall,
+} from './plan-limits.js';
 import { createMysqlFileLinkIssuer } from './file-links.js';
 import { FailureLimiter, authFailureKeys } from './auth/rate-limit.js';
 import { TeamleaderClient } from './client/teamleader.js';
@@ -87,14 +94,6 @@ const TEAMLEADER_CLIENT_SECRET = process.env.TEAMLEADER_CLIENT_SECRET ?? '';
 const SESSION_IDLE_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
 const SSE_KEEPALIVE_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes
 
-// Hard monthly action limits. Agency has a 25,000 fair use limit that only
-// warns (handled by the Laravel app), so it is not blocked here.
-const PLAN_LIMITS: Record<string, number | null> = {
-  trial: 25,
-  starter: 1000,
-  professional: 5000,
-  agency: null,
-};
 
 
 
@@ -576,7 +575,7 @@ async function createApp(): Promise<express.Application> {
       }
 
       // Trial expiry check
-      if (tenant.plan === 'trial' && tenant.trial_ends_at && new Date(tenant.trial_ends_at) < new Date()) {
+      if (isTrialExpired(tenant)) {
         if (isToolsCall(req.body)) {
           const requestId = (req.body as Record<string, unknown>).id ?? null;
           const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
@@ -981,6 +980,32 @@ async function createApp(): Promise<express.Application> {
 
     if (!tenant.is_active) {
       res.status(403).json({ error: 'Tenant is deactivated' });
+      return;
+    }
+
+    // Expired trial: only tool calls are refused. initialize and tools/list
+    // keep working, so the connector still connects and the user sees the
+    // upgrade message on the first tool call.
+    if (isToolsCall(req.body) && isTrialExpired(tenant)) {
+      const requestId = (req.body as Record<string, unknown>).id ?? null;
+      recordBlockedCall({
+        tenantId: tenant.id,
+        credentialId: tokenRow.credential_id,
+        userId: (tokenRow.user_id as number | null) ?? null,
+        toolName: toolNameOf(req.body),
+        plan: tenant.plan,
+        reason: 'trial_expired',
+        callLimit: PLAN_LIMITS.trial,
+        callsUsed: tenant.calls_this_month,
+      });
+      res.status(200).json({
+        jsonrpc: '2.0',
+        id: requestId,
+        result: {
+          content: [{ type: 'text', text: trialExpiredMessage(`${APP_BASE_URL}/billing/upgrade`) }],
+          isError: true,
+        },
+      });
       return;
     }
 
