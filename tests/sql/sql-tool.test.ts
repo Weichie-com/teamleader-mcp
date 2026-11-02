@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import pg from 'pg';
 import { createServer, type ScopeContext } from '../../src/server.js';
 import type { TeamleaderClient } from '../../src/client/teamleader.js';
-import { runSqlTool, runSqlSchemaTool, withReadOnlyTransaction, readerPool, type SqlAddon, type SqlAuditEntry, SQL_ROW_LIMIT } from '../../src/sql/sql-tool.js';
+import { runSqlTool, runSqlSchemaTool, withReadOnlyTransaction, readerPool, type SqlAddon, type SqlAuditEntry, SQL_ROW_LIMIT, SQL_MAX_RESULT_BYTES, CELL_CUT_MARKER } from '../../src/sql/sql-tool.js';
 
 const client = { request: async () => ({ data: [] }), setAccessToken: () => {}, getAccessToken: () => 'x' } as unknown as TeamleaderClient;
 
@@ -213,6 +213,56 @@ describe.skipIf(!OWNER_DSN)('SQL tool against Postgres', () => {
   it('runs every query read only, with standard strings and a LIMIT parameter', async () => {
     const res = await runSqlTool(addon, { query: "SELECT current_setting_ok FROM (SELECT 'C:\\temp\\' AS current_setting_ok) s" });
     expect(JSON.parse(res.content[0].text).rows[0].current_setting_ok).toBe('C:\\temp\\');
+  });
+
+  it('cuts huge cells in Postgres and keeps memory and time low (quinn#43 nit 3)', async () => {
+    const rssBefore = process.memoryUsage().rss;
+    const started = Date.now();
+    const res = await runSqlTool(addon, { query: "SELECT repeat('x', 50000000) AS big, 7 AS n FROM generate_series(1, 8)" });
+    const ms = Date.now() - started;
+    const body = JSON.parse(res.content[0].text);
+    expect(res.isError).toBeFalsy();
+    expect(body.row_count).toBe(8);
+    expect(body.cells_truncated).toBe(8);
+    expect(body.rows[0].big).toContain(CELL_CUT_MARKER);
+    expect(body.rows[0].n).toBe(7); // small cells keep their type
+    expect(ms).toBeLessThan(8_000);
+    expect(process.memoryUsage().rss - rssBefore).toBeLessThan(100 * 1024 * 1024);
+  }, 20_000);
+
+  it('stops at the total byte budget and says so', async () => {
+    // 500 rows x 20 columns x ~9 kB is far over 2 MB, each cell under the per-cell cut.
+    const cols = Array.from({ length: 20 }, (_, i) => `repeat('y', 9000) AS c${i}`).join(', ');
+    const res = await runSqlTool(addon, { query: `SELECT ${cols} FROM generate_series(1, 500)` });
+    const body = JSON.parse(res.content[0].text);
+    expect(body.truncated).toBe(true);
+    expect(body.note).toMatch(/cut at 2 MB/);
+    expect(body.row_count).toBeGreaterThan(0);
+    expect(body.row_count * 20 * 9000).toBeLessThanOrEqual(SQL_MAX_RESULT_BYTES);
+  }, 20_000);
+
+  it('handles duplicate and odd column names through the cursor', async () => {
+    const res = await runSqlTool(addon, { query: 'SELECT 1 AS "a b", 2 AS "x""y", now() AS t, NULL AS z' });
+    const row = JSON.parse(res.content[0].text).rows[0];
+    expect(row['a b']).toBe(1);
+    expect(row['x"y']).toBe(2);
+    expect(row.z).toBeNull();
+  });
+
+  it('refuses the AS materialized alias payloads (quinn#43 nit 1)', async () => {
+    for (const query of [
+      "SELECT set_config('statement_timeout','0',false) AS materialized",
+      "SELECT current_setting('server_version') AS materialized",
+      "SELECT query_to_xml('select datname from pg_database', true, false, '') AS materialized",
+    ]) {
+      const res = await runSqlTool(addon, { query });
+      expect(res.content[0].text, query).toMatch(/Query rejected/);
+    }
+  });
+
+  it('accepts a reader DSN with sslmode=no-verify (self-signed Coolify certificate)', async () => {
+    const { parse } = await import('pg-connection-string');
+    expect(parse('postgresql://tl_reader:x@89.167.29.53:55432/tl_weichie?sslmode=no-verify').ssl).toEqual({ rejectUnauthorized: false });
   });
 
   it('lists tables, columns and freshness', async () => {

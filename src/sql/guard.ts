@@ -47,7 +47,7 @@ const FORBIDDEN_KEYWORDS = new Set([
 
 /** Keywords that may be followed by "(" without being a function call. */
 const PAREN_KEYWORDS = new Set([
-  'select', 'with', 'recursive', 'as', 'materialized', 'from', 'join', 'lateral', 'on', 'using', 'where',
+  'select', 'with', 'recursive', 'as', 'from', 'join', 'lateral', 'on', 'using', 'where',
   'and', 'or', 'not', 'in', 'exists', 'any', 'all', 'some', 'values', 'over', 'filter', 'group', 'by',
   'partition', 'order', 'having', 'when', 'then', 'else', 'case', 'union', 'intersect', 'except',
   'between', 'is', 'like', 'ilike', 'similar', 'to', 'distinct', 'limit', 'offset', 'fetch', 'row',
@@ -251,6 +251,50 @@ const isName = (t: Token | undefined): t is { kind: 'word' | 'qident'; value: st
   !!t && (t.kind === 'word' || t.kind === 'qident');
 const isPunct = (t: Token | undefined, v: string) => !!t && t.kind === 'punct' && t.value === v;
 
+/**
+ * Walk every WITH list and record the token positions that are CTE syntax:
+ * the name of a CTE that has a column list (name(a, b) AS ...) and the
+ * MATERIALIZED keyword in name AS [NOT] MATERIALIZED (. Only those positions
+ * may skip the function check; anywhere else "name(" is a call and
+ * "materialized" is just an identifier (e.g. a column alias).
+ */
+function cteSyntaxPositions(tokens: Token[]): Set<number> {
+  const positions = new Set<number>();
+  const isWord = (t: Token | undefined, v: string) => !!t && t.kind === 'word' && t.value === v;
+  for (let w = 0; w < tokens.length; w++) {
+    if (!isWord(tokens[w], 'with')) continue;
+    let k = w + 1;
+    if (isWord(tokens[k], 'recursive')) k++;
+    for (;;) {
+      // name [ (columns) ] AS [ [NOT] MATERIALIZED ] ( body )
+      if (!isName(tokens[k])) break;
+      const name = k;
+      k++;
+      let hasColumns = false;
+      if (isPunct(tokens[k], '(')) {
+        const close = matchingParen(tokens, k);
+        if (close === -1) break;
+        hasColumns = true;
+        k = close + 1;
+      }
+      if (!isWord(tokens[k], 'as')) break;
+      k++;
+      let materialized = -1;
+      if (isWord(tokens[k], 'not') && isWord(tokens[k + 1], 'materialized')) { materialized = k + 1; k += 2; }
+      else if (isWord(tokens[k], 'materialized')) { materialized = k; k++; }
+      if (!isPunct(tokens[k], '(')) break;
+      const bodyClose = matchingParen(tokens, k);
+      if (bodyClose === -1) break;
+      if (hasColumns) positions.add(name);
+      if (materialized !== -1) positions.add(materialized);
+      k = bodyClose + 1;
+      if (!isPunct(tokens[k], ',')) break;
+      k++;
+    }
+  }
+  return positions;
+}
+
 /** Index of the ")" matching the "(" at index open, or -1. */
 function matchingParen(tokens: Token[], open: number): number {
   let depth = 0;
@@ -308,6 +352,8 @@ export function guardSql(input: unknown): GuardResult {
     }
   }
 
+  const cteSyntax = cteSyntaxPositions(tokens);
+
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k];
     if (!isName(t)) continue;
@@ -340,14 +386,8 @@ export function guardSql(input: unknown): GuardResult {
       return { ok: false, reason: `The function "${name}" is not allowed.` };
     }
 
-    // CTE column list: name(a, b) AS ( ... )
-    const close = matchingParen(tokens, k + 1);
-    const after = tokens[close + 1];
-    const after2 = tokens[close + 2];
-    if (close !== -1 && after?.kind === 'word' && after.value === 'as'
-      && (isPunct(after2, '(') || (after2?.kind === 'word' && ['materialized', 'not'].includes(after2.value)))) {
-      continue;
-    }
+    // CTE syntax inside a WITH list: name(a, b) AS ( ... ) and AS [NOT] MATERIALIZED (
+    if (cteSyntax.has(k)) continue;
 
     // Alias column list after AS: FROM generate_series(1, 3) AS g(n)
     if (prev?.kind === 'word' && prev.value === 'as') continue;

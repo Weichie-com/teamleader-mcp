@@ -6,8 +6,10 @@
  * the sync worker in the Laravel app writes with a separate sync role.
  *
  * Every call runs in a READ ONLY transaction with a statement timeout, the
- * result is capped at SQL_ROW_LIMIT rows, and each query is reported to the
- * audit callback (tenant, user, query hash, rows, ms).
+ * result is capped at SQL_ROW_LIMIT rows and SQL_MAX_RESULT_BYTES (read in
+ * batches through a server-side cursor, each cell cut at SQL_MAX_CELL_BYTES
+ * in Postgres), and each query is reported to the audit callback (tenant,
+ * user, query hash, rows, ms).
  */
 import { createHash } from 'crypto';
 import pg from 'pg';
@@ -18,6 +20,12 @@ export const SQL_STATEMENT_TIMEOUT_MS = 10_000;
 export const SQL_IDLE_IN_TX_TIMEOUT_MS = 15_000;
 export const SQL_CONNECT_TIMEOUT_MS = 5_000;
 export const SQL_MAX_CELL_CHARS = 500;
+/** Cells larger than this are cut in Postgres, so a huge value never reaches Node. */
+export const SQL_MAX_CELL_BYTES = 10 * 1024;
+/** Total budget for the rows read from Postgres in one call. */
+export const SQL_MAX_RESULT_BYTES = 2 * 1024 * 1024;
+/** More columns than this are refused: it keeps a single row under the byte budget. */
+export const SQL_MAX_COLUMNS = 100;
 export const MIRROR_SCHEMA = 'tl_mirror';
 
 export const SQL_TOOL_NAMES = ['teamleader_sql', 'teamleader_sql_schema'] as const;
@@ -116,6 +124,7 @@ export function hashQuery(sql: string): string {
 
 /** Strip control characters and cap long cells, so CRM text cannot flood or steer the model. */
 function sanitizeCell(value: unknown): unknown {
+  if (value instanceof CutCell) return `${sanitizeCell(value.text) as string} ${CELL_CUT_MARKER}`;
   if (typeof value === 'string') {
     // eslint-disable-next-line no-control-regex
     const clean = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
@@ -124,6 +133,79 @@ function sanitizeCell(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
   if (value !== null && typeof value === 'object') return sanitizeCell(JSON.stringify(value));
   return value;
+}
+
+export const CELL_CUT_MARKER = '[cut: value over 10 kB]';
+
+/** A cell Postgres already cut at SQL_MAX_CELL_BYTES; the marker is added after sanitizing. */
+class CutCell {
+  constructor(readonly text: string) {}
+}
+
+type CappedResult = { rows: Record<string, unknown>[]; reason: 'rows' | 'bytes' | null; cellsCut: number };
+
+/**
+ * Run the guarded query through a server-side cursor and read it in small
+ * batches, so Node never holds more than about SQL_MAX_RESULT_BYTES:
+ * - a LIMIT 0 run first returns the column names and count;
+ * - the query is wrapped as q(c1..cn) so duplicate or odd column names are
+ *   harmless, and every cell over SQL_MAX_CELL_BYTES is replaced in Postgres
+ *   by its first SQL_MAX_CELL_BYTES characters (as text);
+ * - rows are fetched in batches sized to the byte budget and reading stops
+ *   at SQL_ROW_LIMIT rows, at the byte budget, or at the statement timeout
+ *   measured over the whole call (each FETCH gets its own server timeout).
+ */
+async function readCapped(client: QueryClient, sql: string, startedAt: number): Promise<CappedResult> {
+  // Extended protocol (Parse/Bind/Execute) for everything that carries user
+  // SQL: the server refuses more than one statement there, whatever the guard thought.
+  const probe = await client.query({ text: `SELECT * FROM (${sql}\n) AS q LIMIT 0`, queryMode: 'extended' });
+  const names = (probe.fields ?? []).map((f) => f.name);
+  if (names.length > SQL_MAX_COLUMNS) {
+    throw new Error(`The query returns ${names.length} columns; at most ${SQL_MAX_COLUMNS} are allowed.`);
+  }
+
+  const limit = SQL_ROW_LIMIT + 1; // one extra row tells us whether the result was truncated
+  let cursorSql: string;
+  if (names.length === 0) {
+    cursorSql = `SELECT * FROM (${sql}\n) AS q LIMIT ${limit}`;
+  } else {
+    const aliases = names.map((_, i) => `c${i}`);
+    const cols = aliases.flatMap((c) => [
+      `CASE WHEN octet_length(q.${c}::text) > ${SQL_MAX_CELL_BYTES} THEN left(q.${c}::text, ${SQL_MAX_CELL_BYTES}) END AS t${c.slice(1)}`,
+      `CASE WHEN octet_length(q.${c}::text) > ${SQL_MAX_CELL_BYTES} THEN NULL ELSE q.${c} END AS v${c.slice(1)}`,
+    ]);
+    cursorSql = `SELECT ${cols.join(', ')} FROM (${sql}\n) AS q(${aliases.join(', ')}) LIMIT ${limit}`;
+  }
+  await client.query({ text: `DECLARE tl_sql_result NO SCROLL CURSOR FOR ${cursorSql}`, queryMode: 'extended' });
+
+  const perRow = Math.max(1, names.length) * (SQL_MAX_CELL_BYTES + 64);
+  const batch = Math.max(1, Math.min(100, Math.floor(SQL_MAX_RESULT_BYTES / perRow)));
+  const rows: Record<string, unknown>[] = [];
+  let bytes = 0;
+  let cellsCut = 0;
+  for (;;) {
+    if (Date.now() - startedAt > SQL_STATEMENT_TIMEOUT_MS) {
+      throw new Error('canceling statement due to statement timeout');
+    }
+    const res = await client.query(`FETCH ${batch} FROM tl_sql_result`);
+    for (const raw of res.rows) {
+      if (rows.length >= SQL_ROW_LIMIT) return { rows, reason: 'rows', cellsCut };
+      let row: Record<string, unknown> = raw;
+      if (names.length > 0) {
+        row = {};
+        names.forEach((name, i) => {
+          const cut = raw[`t${i}`];
+          if (cut !== null && cut !== undefined) cellsCut++;
+          // Duplicate names (SELECT 1, 2) keep the last value, as node-pg does.
+          row[name] = cut !== null && cut !== undefined ? new CutCell(String(cut)) : raw[`v${i}`];
+        });
+      }
+      bytes += Buffer.byteLength(JSON.stringify(row, (_k, v) => (v instanceof CutCell ? v.text : v)) ?? '');
+      if (bytes > SQL_MAX_RESULT_BYTES) return { rows, reason: 'bytes', cellsCut };
+      rows.push(row);
+    }
+    if (res.rows.length < batch) return { rows, reason: null, cellsCut };
+  }
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -153,27 +235,22 @@ export async function runSqlTool(addon: SqlAddon, args: Record<string, unknown> 
   }
 
   try {
-    const result = await withReadOnlyTransaction(addon.db, (client) =>
-      // Extended protocol (Parse/Bind/Execute): the server refuses more than
-      // one statement here, whatever the guard thought. One extra row tells
-      // us whether the result was truncated.
-      client.query({
-        text: `SELECT * FROM (${verdict.sql}\n) AS q LIMIT $1`,
-        values: [SQL_ROW_LIMIT + 1],
-        queryMode: 'extended',
-      }),
-    );
-    const truncated = result.rows.length > SQL_ROW_LIMIT;
-    const rows = result.rows.slice(0, SQL_ROW_LIMIT).map((row) =>
-      Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sanitizeCell(v)])),
-    );
+    const result = await withReadOnlyTransaction(addon.db, (client) => readCapped(client, verdict.sql, startedAt));
+    const rows = result.rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sanitizeCell(v)])));
+    const truncated = result.reason !== null;
     audit('ok', rows.length, null);
     return text(
       JSON.stringify(
         {
           row_count: rows.length,
           truncated,
-          ...(truncated ? { note: `Only the first ${SQL_ROW_LIMIT} rows are returned. Aggregate or filter to see the rest.` } : {}),
+          ...(result.reason === 'rows' ? { note: `Only the first ${SQL_ROW_LIMIT} rows are returned. Aggregate or filter to see the rest.` } : {}),
+          ...(result.reason === 'bytes'
+            ? { note: `The result was cut at ${SQL_MAX_RESULT_BYTES / 1024 / 1024} MB after ${rows.length} rows. Select fewer or shorter columns, or aggregate.` }
+            : {}),
+          ...(result.cellsCut > 0
+            ? { cells_truncated: result.cellsCut, cell_note: `Values over ${SQL_MAX_CELL_BYTES / 1024} kB are cut and end with ${CELL_CUT_MARKER}.` }
+            : {}),
           rows,
         },
         null,

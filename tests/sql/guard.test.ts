@@ -188,4 +188,26 @@ describe('SQL guard', () => {
     no("SELECT * FROM dblink('host=x', 'select 1') AS t(a int)");
     ok('WITH won(id) AS (SELECT id FROM deals) SELECT * FROM won');
   });
+
+  it('treats MATERIALIZED as CTE syntax only in name AS [NOT] MATERIALIZED (', () => {
+    // quinn#43 nit 1: a column alias named materialized must not switch off the function check
+    no("SELECT set_config('statement_timeout','0',false) AS materialized");
+    no("SELECT current_setting('server_version') AS materialized");
+    no("SELECT query_to_xml('select datname from pg_database', true, false, '') AS materialized");
+    // not on the denylist, not on the allowlist: still refused
+    no("SELECT current_database() AS materialized");
+    no("SELECT has_table_privilege('deals', 'select') AS not");
+    no("SELECT current_database() AS materialized (SELECT 1)");
+    no('SELECT materialized(1)');
+    no("SELECT * FROM deals, current_database() AS materialized (x)");
+    no("WITH x AS (SELECT 1) SELECT current_database() AS materialized");
+    no("WITH x AS (SELECT 1), y AS (SELECT current_database() AS materialized) SELECT * FROM y");
+    no("WITH current_database(a) AS NOT MATERIALIZED (SELECT 1) SELECT current_database() AS materialized");
+    ok('WITH x AS MATERIALIZED (SELECT 1) SELECT * FROM x');
+    ok('WITH x AS NOT MATERIALIZED (SELECT 1) SELECT * FROM x');
+    ok('WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3), m(a) AS MATERIALIZED (SELECT 2) SELECT * FROM r, m');
+    ok('SELECT x FROM (WITH t(v) AS NOT MATERIALIZED (SELECT 1) SELECT v AS materialized FROM t) AS s(x)');
+    ok('SELECT count(*) AS materialized FROM deals');
+    ok('SELECT n FROM generate_series(1, 3) AS materialized(n)');
+  });
 });
