@@ -118,6 +118,13 @@ const DENIED_FUNCTION = /^(pg_|lo_|dblink|set_config$|current_setting$|query_to_
 
 const FORBIDDEN_SCHEMAS = /^(pg_catalog|information_schema|pg_toast|pg_temp[a-z0-9_]*)$/;
 
+/**
+ * Whitespace as the Postgres lexer defines it (scan.l: space = [ \t\n\r\f\v]).
+ * Postgres 16 has no \v there and raises a syntax error on it, so skipping it here
+ * can only make the guard accept a query Postgres refuses, never the reverse.
+ */
+const isSqlSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+
 const isIdentStart = (c: string) => /[A-Za-z_\u0080-￿]/.test(c);
 const isIdentChar = (c: string) => /[A-Za-z0-9_$\u0080-￿]/.test(c);
 
@@ -149,10 +156,11 @@ export function tokenizeSql(sql: string): Token[] {
     const c = sql[i];
     const next = sql[i + 1];
 
-    if (/\s/.test(c)) { i++; continue; }
+    if (isSqlSpace(c)) { i++; continue; }
 
     if (c === '-' && next === '-') {
-      while (i < n && sql[i] !== '\n') i++;
+      // Postgres ends a line comment at \n or \r (scan.l: non_newline = [^\n\r]).
+      while (i < n && sql[i] !== '\n' && sql[i] !== '\r') i++;
       continue;
     }
     if (c === '/' && next === '*') {
@@ -308,9 +316,15 @@ export function guardSql(input: unknown): GuardResult {
     if (isPunct(tokens[k + 1], '.') && FORBIDDEN_SCHEMAS.test(t.value)) {
       return { ok: false, reason: 'System catalogs are not available. Use teamleader_sql_schema to see the tables.' };
     }
-    if (t.value.startsWith('pg_') && !isPunct(tokens[k - 1], '.')) {
+    if (t.value.startsWith('pg_')) {
       // pg_database, pg_roles, ... are reachable without a prefix via the search path.
+      // Also after a dot: x.pg_column_size is attribute notation for pg_column_size(x).
       return { ok: false, reason: 'System catalogs are not available. Use teamleader_sql_schema to see the tables.' };
+    }
+    // Attribute notation x.f calls f(x), so denied functions are refused after a dot too.
+    // "version" is exempt: it is a mirror column and version() takes no argument.
+    if (isPunct(tokens[k - 1], '.') && t.value !== 'version' && DENIED_FUNCTION.test(t.value)) {
+      return { ok: false, reason: `The function "${t.value}" is not allowed.` };
     }
 
     if (!isPunct(tokens[k + 1], '(')) continue;
@@ -318,6 +332,13 @@ export function guardSql(input: unknown): GuardResult {
 
     // Unquoted keyword followed by "(" (IN (...), OVER (...), AS (...), ...)
     if (t.kind === 'word' && PAREN_KEYWORDS.has(t.value) && !isPunct(prev, '.')) continue;
+
+    // The function name with any schema prefix stripped: the last part of a.b.c(.
+    // Checked before the CTE exemption, so FROM dblink(...) AS (a int) is refused.
+    const name = t.value;
+    if (DENIED_FUNCTION.test(name)) {
+      return { ok: false, reason: `The function "${name}" is not allowed.` };
+    }
 
     // CTE column list: name(a, b) AS ( ... )
     const close = matchingParen(tokens, k + 1);
@@ -328,11 +349,6 @@ export function guardSql(input: unknown): GuardResult {
       continue;
     }
 
-    // The function name with any schema prefix stripped: the last part of a.b.c(
-    const name = t.value;
-    if (DENIED_FUNCTION.test(name)) {
-      return { ok: false, reason: `The function "${name}" is not allowed.` };
-    }
     // Alias column list after AS: FROM generate_series(1, 3) AS g(n)
     if (prev?.kind === 'word' && prev.value === 'as') continue;
     if (!ALLOWED_FUNCTIONS.has(name)) {

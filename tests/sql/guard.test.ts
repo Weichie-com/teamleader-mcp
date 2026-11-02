@@ -157,4 +157,35 @@ describe('SQL guard', () => {
     expect(r.ok).toBe(false);
     expect(!r.ok && r.reason).toMatch(/AS g\(\.\.\.\)/);
   });
+
+  // Regression tests for the re-review of 2026-11-02 (quinn#42).
+  it('ends a line comment at CR as Postgres does', () => {
+    no("SELECT 1 AS a --\r, set_config('statement_timeout','0',false) AS s");
+    no("SELECT 1 AS a --\r, current_setting('server_version')");
+    no("SELECT 1 AS a --\r, (SELECT string_agg(datname, ',') FROM pg_database)");
+    no("SELECT 1 --\r; DELETE FROM deals");
+    ok('SELECT 1 AS a --\r\nFROM deals');
+    ok('SELECT name\rFROM companies');
+  });
+
+  it('uses the exact Postgres whitespace set', () => {
+    ok('SELECT\f1,\t2\r\nFROM deals');
+    // A non-breaking space is an identifier character for Postgres, not whitespace.
+    no('SELECT 1 ; DELETE FROM deals');
+  });
+
+  it('applies the name checks after a dot (attribute notation)', () => {
+    no('SELECT c.pg_column_size FROM companies c');
+    no('SELECT c."pg_column_size" FROM companies c');
+    no('SELECT c.set_config FROM companies c');
+    no('SELECT c.current_setting FROM companies c');
+    no('SELECT c.dblink FROM companies c');
+    ok('SELECT c.version, c.name FROM companies c');
+  });
+
+  it('checks the denylist before the column-definition exemption', () => {
+    no("SELECT * FROM dblink('host=x', 'select 1') AS (a int)");
+    no("SELECT * FROM dblink('host=x', 'select 1') AS t(a int)");
+    ok('WITH won(id) AS (SELECT id FROM deals) SELECT * FROM won');
+  });
 });
