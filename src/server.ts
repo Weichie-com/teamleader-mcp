@@ -2283,7 +2283,10 @@ export function createServer(
 
     // SQL add-on tools never touch the Teamleader API, only the tenant's mirror.
     if ((SQL_TOOL_NAMES as readonly string[]).includes(name)) {
-      if (!context.sqlAddon) {
+      const addonActive = context.sqlAddon
+        ? await (context.sqlAddon.isActive?.() ?? Promise.resolve(true)).catch(() => false)
+        : false;
+      if (!context.sqlAddon || !addonActive) {
         return {
           content: [{ type: 'text', text: `Tool "${name}" is not available: the SQL add-on is not active for this account.` }],
           isError: true,

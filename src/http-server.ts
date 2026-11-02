@@ -300,7 +300,22 @@ async function loadSqlAddon(
     const row = rows[0];
     if (!row || !row.sql_addon_enabled || row.sql_addon_status !== 'active' || !row.sql_addon_reader_dsn) return undefined;
     const dsn = laravelDecrypt(row.sql_addon_reader_dsn as string, APP_KEY);
-    return { tenantId, userId, credentialId, db: readerPool(dsn), onAudit: writeSqlQueryLog };
+    return {
+      tenantId,
+      userId,
+      credentialId,
+      db: readerPool(dsn),
+      onAudit: writeSqlQueryLog,
+      // One indexed lookup per SQL call: switching the add-on off or out of
+      // "active" in the admin stops open sessions too.
+      isActive: async () => {
+        const [r] = await pool.execute<RowDataPacket[]>(
+          'SELECT sql_addon_enabled, sql_addon_status FROM tenants WHERE id = ?',
+          [tenantId]
+        );
+        return !!r[0]?.sql_addon_enabled && r[0]?.sql_addon_status === 'active';
+      },
+    };
   } catch (err) {
     log(`SQL add-on lookup failed for tenant ${tenantId}: ${err}`);
     return undefined;

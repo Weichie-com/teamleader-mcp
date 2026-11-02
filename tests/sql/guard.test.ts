@@ -77,4 +77,84 @@ describe('SQL guard', () => {
     const r = guardSql('SELECT 1;  ');
     expect(r).toEqual({ ok: true, sql: 'SELECT 1' });
   });
+
+  // Regression tests for the review of 2026-11-02 (quinn#36).
+  it('treats a backslash as a plain character in standard strings (no desync)', () => {
+    no("SELECT '\\' ) q; COMMIT; SET SESSION statement_timeout=0; SET SESSION default_transaction_read_only=off; SELECT * FROM (SELECT 1 --'");
+    no("SELECT '\\'; SELECT pg_sleep(100) --'");
+    ok("SELECT 'C:\\temp\\' AS path");
+    ok("SELECT name FROM companies WHERE name LIKE '%\\%'");
+  });
+
+  it('honours backslash escapes only in E strings', () => {
+    ok("SELECT E'it\\'s' AS s");
+    ok("SELECT E'\\'; DELETE FROM deals --'"); // one literal for Postgres too
+    no("SELECT E'\\\\'; DELETE FROM deals --'"); // E'\\' ends the literal
+    no("SELECT e'x\\' ; SELECT 1");
+  });
+
+  it('rejects quoted function names', () => {
+    for (const q of [
+      'SELECT "pg_sleep"(1)',
+      'SELECT "PG_SLEEP"(1)',
+      "SELECT \"set_config\"('default_transaction_read_only', 'off', false)",
+      "SELECT \"current_setting\"('data_directory')",
+      "SELECT \"pg_read_file\"('/etc/passwd')",
+      "SELECT \"dblink\"('host=x', 'select 1')",
+      'SELECT "lo_import"(1)',
+      'SELECT * FROM "pg_catalog"."pg_authid"',
+      'SELECT "version"()',
+      'SELECT U&"pg\\005fsleep"(1)',
+    ]) no(q);
+  });
+
+  it('rejects schema-qualified and comment-split function calls', () => {
+    for (const q of [
+      'SELECT pg_catalog.pg_sleep(1)',
+      'SELECT "pg_catalog".pg_sleep(1)',
+      'SELECT pg_catalog."pg_sleep"(1)',
+      'SELECT pg_catalog.lower(\'x\')',
+      'SELECT tl_mirror.count(*)',
+      'SELECT pg_sleep /* x */ (1)',
+      'SELECT pg_sleep\n(1)',
+      'SELECT * FROM pg_database',
+      'SELECT rolname FROM pg_roles',
+    ]) no(q);
+  });
+
+  it('rejects functions that are not on the allowlist', () => {
+    no("SELECT txid_current()");
+    no("SELECT inet_server_addr()");
+    no("SELECT some_unknown_function(1)");
+    no("SELECT xmlparse(document '<a/>')");
+    no('SHOW ALL');
+  });
+
+  it('accepts normal analytics SQL', () => {
+    for (const q of [
+      "SELECT date_trunc('month', created_at) AS m, count(*), sum(value) FROM deals GROUP BY 1 ORDER BY 1",
+      "SELECT extract(year FROM created_at)::int AS y, avg(value)::numeric(10,2) FROM deals GROUP BY 1",
+      'SELECT title, rank() OVER (PARTITION BY phase_id ORDER BY value DESC) FROM deals',
+      'SELECT lag(value) OVER (ORDER BY created_at), lead(value, 2) OVER w FROM deals WINDOW w AS (ORDER BY id)',
+      'SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY value) FROM deals',
+      "SELECT count(*) FILTER (WHERE status = 'won') FROM deals",
+      "SELECT string_agg(name, ', ' ORDER BY name) FROM companies",
+      "SELECT coalesce(nullif(trim(lower(name)), ''), 'n/a') FROM companies",
+      "SELECT split_part(email, '@', 2), left(name, 3), right(name, 2) FROM contacts",
+      "SELECT jsonb_array_elements(raw->'custom_fields')->>'value' FROM companies",
+      'SELECT g.n FROM generate_series(1, 12) AS g(n)',
+      'WITH monthly(m, total) AS (SELECT 1, 2) SELECT * FROM monthly',
+      'WITH x AS MATERIALIZED (SELECT 1) SELECT * FROM x',
+      "SELECT CAST(value AS numeric(12, 2)), name::varchar(20) FROM deals",
+      "SELECT * FROM deals d LEFT JOIN companies c ON (c.id = d.customer_id) WHERE d.id IN (SELECT id FROM deals) AND EXISTS (SELECT 1)",
+      "SELECT now() - interval '30 days', age(now(), created_at), current_date FROM deals",
+      'SELECT "update", "Name" AS col FROM t',
+    ]) ok(q);
+  });
+
+  it('points to AS for a column alias list without it', () => {
+    const r = guardSql('SELECT * FROM generate_series(1, 3) g(n)');
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toMatch(/AS g\(\.\.\.\)/);
+  });
 });
