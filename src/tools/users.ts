@@ -107,7 +107,7 @@ export async function getUserInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<User>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<User>('users.info', { id });
 }

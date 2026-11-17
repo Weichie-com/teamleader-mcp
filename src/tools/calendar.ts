@@ -140,7 +140,7 @@ export async function getEventInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Event>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   return client.request<Event>('events.info', { id });
 }
@@ -217,7 +217,7 @@ export async function updateEvent(
   id: string,
   input: Partial<EventCreateInput>
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -260,7 +260,7 @@ export async function cancelEvent(
   client: TeamleaderClient,
   id: string,
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('events.cancel', { id });
 }

@@ -174,7 +174,7 @@ export async function getCreditNoteInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<CreditNote>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<CreditNote>('creditNotes.info', { id });
 }
@@ -187,7 +187,7 @@ export async function downloadCreditNote(
   id: string,
   format: 'pdf' = 'pdf'
 ): Promise<ApiResponse<{ location: string }>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<{ location: string }>('creditNotes.download', { id, format });
 }

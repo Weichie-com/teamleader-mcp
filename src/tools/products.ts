@@ -182,7 +182,7 @@ export async function getProductInfo(
   id: string,
   includes?: string[]
 ): Promise<ApiResponse<Product>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -224,7 +224,7 @@ export async function deleteProduct(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('products.delete', { id });
 }

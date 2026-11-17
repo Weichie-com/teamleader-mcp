@@ -205,7 +205,7 @@ export async function getTaskInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Task>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<Task>('tasks.info', { id });
 }
@@ -270,7 +270,7 @@ export async function completeTask(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('tasks.complete', { id });
 }
@@ -282,7 +282,7 @@ export async function reopenTask(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('tasks.reopen', { id });
 }
@@ -294,7 +294,7 @@ export async function deleteTask(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('tasks.delete', { id });
 }

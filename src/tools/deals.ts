@@ -294,7 +294,7 @@ export async function getDealInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Deal>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   return client.request<Deal>('deals.info', { id });
 }
@@ -403,8 +403,8 @@ export async function moveDeal(
   id: string,
   phaseId: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
-  z.string().uuid().parse(phaseId);
+  z.string().uuid().parse(id, { path: ['id'] });
+  z.string().uuid().parse(phaseId, { path: ['phase_id'] });
   
   await client.request('deals.move', { id, phase_id: phaseId });
 }
@@ -416,7 +416,7 @@ export async function winDeal(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('deals.win', { id });
 }
@@ -430,8 +430,8 @@ export async function loseDeal(
   reasonId?: string,
   extraInfo?: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
-  if (reasonId) z.string().uuid().parse(reasonId);
+  z.string().uuid().parse(id, { path: ['id'] });
+  if (reasonId) z.string().uuid().parse(reasonId, { path: ['reason_id'] });
   
   const body: Record<string, unknown> = { id };
   if (reasonId) body.reason_id = reasonId;
@@ -447,7 +447,7 @@ export async function deleteDeal(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('deals.delete', { id });
 }

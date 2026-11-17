@@ -134,7 +134,7 @@ export async function getCallInfo(
   client: TeamleaderClient,
   id: string,
 ): Promise<ApiResponse<Call>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   return client.request<Call>('calls.info', { id });
 }
 

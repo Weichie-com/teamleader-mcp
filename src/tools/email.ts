@@ -168,7 +168,7 @@ export async function sendInvoice(
     mail_template_id?: string;
   }
 ): Promise<void> {
-  z.string().uuid().parse(invoiceId);
+  z.string().uuid().parse(invoiceId, { path: ['invoice_id'] });
   
   const body: Record<string, unknown> = {
     id: invoiceId,
@@ -199,7 +199,7 @@ export async function sendQuotation(
   quotationId: string,
   recipients: QuotationRecipients
 ): Promise<void> {
-  z.string().uuid().parse(quotationId);
+  z.string().uuid().parse(quotationId, { path: ['quotation_id'] });
   
   const body: Record<string, unknown> = {
     id: quotationId,

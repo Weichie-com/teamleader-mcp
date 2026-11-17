@@ -152,7 +152,7 @@ export async function getContactInfo(
   id: string,
   include?: string[]
 ): Promise<ApiResponse<Contact>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -183,8 +183,8 @@ export type ContactAddressInput = z.infer<typeof ContactAddressesSchema>[number]
  * Add tags to a contact
  */
 export async function tagContact(client: TeamleaderClient, id: string, tags: string[]): Promise<void> {
-  z.string().uuid().parse(id);
-  z.array(z.string().min(1)).min(1).parse(tags);
+  z.string().uuid().parse(id, { path: ['id'] });
+  z.array(z.string().min(1)).min(1).parse(tags, { path: ['tags'] });
   await client.request('contacts.tag', { id, tags });
 }
 
@@ -192,8 +192,8 @@ export async function tagContact(client: TeamleaderClient, id: string, tags: str
  * Remove tags from a contact
  */
 export async function untagContact(client: TeamleaderClient, id: string, tags: string[]): Promise<void> {
-  z.string().uuid().parse(id);
-  z.array(z.string().min(1)).min(1).parse(tags);
+  z.string().uuid().parse(id, { path: ['id'] });
+  z.array(z.string().min(1)).min(1).parse(tags, { path: ['tags'] });
   await client.request('contacts.untag', { id, tags });
 }
 
@@ -232,7 +232,7 @@ export async function createContact(
   if (input.birthdate) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
   if (input.custom_fields) body.custom_fields = input.custom_fields;
-  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses);
+  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses, { path: ['addresses'] });
   if (input.remarks !== undefined) body.remarks = input.remarks;
 
   return client.create('contacts.add', body);
@@ -260,7 +260,7 @@ export async function updateContact(
     remarks: string;
   }>
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   const body: Record<string, unknown> = { id };
 
@@ -275,7 +275,7 @@ export async function updateContact(
   if (input.birthdate !== undefined) body.birthdate = input.birthdate;
   if (input.tags) body.tags = input.tags;
   if (input.custom_fields) body.custom_fields = input.custom_fields;
-  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses);
+  if (input.addresses) body.addresses = ContactAddressesSchema.parse(input.addresses, { path: ['addresses'] });
   if (input.remarks !== undefined) body.remarks = input.remarks;
 
   await client.request('contacts.update', body);
@@ -288,7 +288,7 @@ export async function deleteContact(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('contacts.delete', { id });
 }
@@ -305,8 +305,8 @@ export async function linkContactToCompany(
     is_primary?: boolean;
   }
 ): Promise<void> {
-  z.string().uuid().parse(contactId);
-  z.string().uuid().parse(companyId);
+  z.string().uuid().parse(contactId, { path: ['contact_id'] });
+  z.string().uuid().parse(companyId, { path: ['company_id'] });
   
   const body: Record<string, unknown> = {
     id: contactId,

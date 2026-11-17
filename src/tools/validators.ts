@@ -47,15 +47,60 @@ export const IsoDateSchema = (field: string, options: { nullable?: boolean } = {
     message: `${field} must be a date in YYYY-MM-DD format (e.g. "2026-11-29")${options.nullable ? ' or null' : ''}, got "${value}". Durations like "P30D" are not accepted: compute the date yourself.`,
   }));
 
-// Turns a ZodError into the text the model sees. Zod's default messages
-// ("Required", "Invalid enum value ...") do not say which field failed, so
-// the path is put in front unless the message already starts with it.
-export function formatZodError(error: z.ZodError): string {
+type JsonSchemaNode = {
+  properties?: Record<string, JsonSchemaNode>;
+  items?: JsonSchemaNode;
+  required?: string[];
+};
+
+// Follows a zod issue path through the tool's JSON input schema, so we can
+// tell the model which keys are allowed at that spot.
+export function schemaNodeAt(schema: unknown, path: Array<string | number>): JsonSchemaNode | undefined {
+  let node = schema as JsonSchemaNode | undefined;
+  for (const segment of path) {
+    if (!node) return undefined;
+    if (typeof segment === 'number') node = node.items;
+    else if (node.properties?.[segment]) node = node.properties[segment];
+    else if (node.items?.properties?.[segment]) node = node.items.properties[segment];
+    else return undefined;
+  }
+  return node;
+}
+
+export function allowedKeysAt(schema: unknown, path: Array<string | number>): string[] | undefined {
+  const node = schemaNodeAt(schema, path);
+  return node?.properties ? Object.keys(node.properties) : undefined;
+}
+
+export interface FormatZodErrorOptions {
+  /** JSON input schema of the tool, used to list allowed keys. */
+  inputSchema?: unknown;
+}
+
+// Turns a ZodError into the text the model sees. Every issue names its field
+// path ("input" when the whole argument object is meant), and unrecognized
+// keys come with the list of keys that are allowed at that level, so the
+// model can fix the call instead of retrying blindly.
+export function formatZodError(error: z.ZodError, options: FormatZodErrorOptions = {}): string {
   return error.errors
     .map((issue) => {
       const path = issue.path.join('.');
-      if (!path || issue.message.startsWith(path)) return issue.message;
-      return `${path}: ${issue.message}`;
+      const label = path || 'input';
+      if (issue.code === 'unrecognized_keys') {
+        const keys = issue.keys.map((key) => `'${key}'`).join(', ');
+        const allowed = allowedKeysAt(options.inputSchema, issue.path);
+        const where = path ? ` in ${path}` : '';
+        const hint = allowed
+          ? `Allowed keys${where}: ${allowed.join(', ') || '(none)'}.`
+          : 'Remove them and retry.';
+        return `${label}: unrecognized key(s) ${keys}. ${hint}`;
+      }
+      let message = issue.message;
+      if (issue.code === 'invalid_type' && issue.received === 'undefined') {
+        message = `Required (expected ${issue.expected})`;
+      }
+      if (path && message.startsWith(path)) return message;
+      return `${label}: ${message}`;
     })
-    .join(', ');
+    .join('; ');
 }

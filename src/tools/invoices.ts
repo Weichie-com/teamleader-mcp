@@ -320,7 +320,7 @@ export async function getInvoiceInfo(
   id: string,
   includes?: string[]
 ): Promise<ApiResponse<Invoice>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -388,8 +388,8 @@ export async function bookInvoice(
   id: string,
   on: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
-  z.string().parse(on); // Date string
+  z.string().uuid().parse(id, { path: ['id'] });
+  z.string().parse(on, { path: ['on'] }); // Date string
   
   await client.request('invoices.book', { id, on });
 }
@@ -401,7 +401,7 @@ export async function deleteInvoice(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('invoices.delete', { id });
 }
@@ -416,7 +416,7 @@ export async function registerPayment(
   paidAt: string,
   paymentMethodId?: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = {
     id,
@@ -425,7 +425,7 @@ export async function registerPayment(
   };
   
   if (paymentMethodId) {
-    z.string().uuid().parse(paymentMethodId);
+    z.string().uuid().parse(paymentMethodId, { path: ['payment_method_id'] });
     body.payment_method_id = paymentMethodId;
   }
   
@@ -440,7 +440,7 @@ export async function downloadInvoice(
   id: string,
   format: 'pdf' = 'pdf'
 ): Promise<ApiResponse<{ location: string }>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   return client.request<{ location: string }>('invoices.download', { id, format });
 }
@@ -477,7 +477,7 @@ export async function copyInvoice(
   client: TeamleaderClient,
   id: string
 ): Promise<CreateResponse> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.create('invoices.copy', { id });
 }

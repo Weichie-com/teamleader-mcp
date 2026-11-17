@@ -128,7 +128,7 @@ export async function getCustomFieldInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<CustomFieldDefinition>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<CustomFieldDefinition>('customFieldDefinitions.info', { id });
 }

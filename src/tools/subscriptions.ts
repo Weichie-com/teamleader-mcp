@@ -284,7 +284,7 @@ export async function getSubscriptionInfo(
   client: TeamleaderClient,
   id: string
 ): Promise<ApiResponse<Subscription>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   return client.request<Subscription>('subscriptions.info', { id });
 }
@@ -360,7 +360,7 @@ export async function deactivateSubscription(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('subscriptions.deactivate', { id });
 }

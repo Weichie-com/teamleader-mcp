@@ -251,7 +251,7 @@ export async function getQuotationInfo(
   id: string,
   includes?: string[]
 ): Promise<ApiResponse<Quotation>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -294,7 +294,7 @@ export async function updateQuotation(
   id: string,
   input: Partial<Omit<QuotationCreateInput, 'deal_id'>>
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   input = QuotationUpdateSchema.parse(input);
   
   const body: Record<string, unknown> = { id };
@@ -340,7 +340,7 @@ export async function acceptQuotation(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('quotations.accept', { id });
 }
@@ -352,7 +352,7 @@ export async function deleteQuotation(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('quotations.delete', { id });
 }
@@ -365,7 +365,7 @@ export async function downloadQuotation(
   id: string,
   format: 'pdf' = 'pdf'
 ): Promise<ApiResponse<{ location: string; expires: string }>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   return client.request('quotations.download', { id, format });
 }

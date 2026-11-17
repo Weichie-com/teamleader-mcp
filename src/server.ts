@@ -45,6 +45,7 @@ import * as files from './tools/files.js';
 import * as lookups from './tools/lookups.js';
 import * as planning from './tools/planning.js';
 import { formatZodError } from './tools/validators.js';
+import { normalizeListArgs } from './tools/filter-alias.js';
 import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
 import { filterToolsByScopes, permits, toolMode } from './scopes.js';
 
@@ -2307,6 +2308,10 @@ export function createServer(
     // Wrap entire tool execution for automatic retry on 401
     // List tools: ask Teamleader for the total, and give compact text unless full=true.
     const listTool = isListTool(name);
+    const toolDef = (TOOLS as Array<{ name: string; inputSchema: { properties?: Record<string, unknown> } }>).find((t) => t.name === name);
+    if (listTool) {
+      args = normalizeListArgs(name, toolDef?.inputSchema.properties, args);
+    }
     const wantFull = listTool && args?.full === true;
     if (listTool && args && 'full' in args && name !== 'teamleader_deals_list') {
       const { full: _full, ...rest } = args;
@@ -3376,7 +3381,7 @@ export function createServer(
       if (error instanceof z.ZodError) {
         throw new McpError(
           ErrorCode.InvalidParams,
-          `Validation error: ${formatZodError(error)}`
+          `Validation error: ${formatZodError(error, { inputSchema: toolDef?.inputSchema })}`
         );
       }
       throw error;

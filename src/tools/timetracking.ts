@@ -208,7 +208,7 @@ export async function getTimeTrackingInfo(
   id: string,
   includes?: string[]
 ): Promise<ApiResponse<TimeTracking>> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   const body: Record<string, unknown> = { id };
   
@@ -250,7 +250,7 @@ export async function deleteTimeTracking(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('timeTracking.delete', { id });
 }
@@ -289,7 +289,7 @@ export async function startTimer(
   const body: Record<string, unknown> = {};
   
   if (workTypeId) {
-    z.string().uuid().parse(workTypeId);
+    z.string().uuid().parse(workTypeId, { path: ['work_type_id'] });
     body.work_type_id = workTypeId;
   }
   if (description) body.description = description;
@@ -313,7 +313,7 @@ export async function updateTimer(
     started_at?: string;
   }
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('timers.update', { id, ...updates });
 }
@@ -325,7 +325,7 @@ export async function stopTimer(
   client: TeamleaderClient,
   id: string
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
   
   await client.request('timers.stop', { id });
 }
@@ -338,7 +338,7 @@ export async function resumeTimer(
   client: TeamleaderClient,
   id: string,
 ): Promise<void> {
-  z.string().uuid().parse(id);
+  z.string().uuid().parse(id, { path: ['id'] });
 
   await client.request('timeTracking.resume', { id });
 }
