@@ -27,6 +27,30 @@ function invalid(message: string): McpError {
   return new McpError(ErrorCode.InvalidParams, `Validation error: ${message}`);
 }
 
+// Upper bound for a stringified filter, page or sort before we try to parse it.
+export const MAX_JSON_ARG_LENGTH = 10 * 1024;
+
+/**
+ * Some clients (Claude Code among them) send arguments that are not in the
+ * advertised schema as strings, so a filter object arrives as '{"status":["open"]}'.
+ * Parse such a string once and hand the result to the regular checks below, so
+ * a JSON array is still rejected for filter and page. Invalid JSON or a JSON
+ * scalar stays a string and gets the same error as before.
+ */
+function parseJsonObjectString(name: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (value.length > MAX_JSON_ARG_LENGTH) {
+    throw invalid(`${name}: JSON string is too long (${value.length} characters, max ${MAX_JSON_ARG_LENGTH}).`);
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed === 'object' && parsed !== null) return parsed;
+  } catch {
+    // Fall through: the caller reports the original string.
+  }
+  return value;
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -61,7 +85,10 @@ export function normalizeListArgs(
     || ('sort' in args && !('sort' in properties) && 'sort_by' in properties);
   if (!hasNested) return args;
 
-  const { filter, page, sort, ...out } = args as Record<string, unknown>;
+  const { filter: rawFilter, page: rawPage, sort: rawSort, ...out } = args as Record<string, unknown>;
+  const filter = 'filter' in properties ? rawFilter : parseJsonObjectString('filter', rawFilter);
+  const page = 'page' in properties ? rawPage : parseJsonObjectString('page', rawPage);
+  const sort = 'sort' in properties ? rawSort : parseJsonObjectString('sort', rawSort);
   // Keep any nested key the tool itself declares.
   if ('filter' in properties && filter !== undefined) out.filter = filter;
   if ('page' in properties && page !== undefined) out.page = page;
@@ -71,7 +98,7 @@ export function normalizeListArgs(
     const allowed = allowedFilterKeys(properties);
     const allowedText = allowed.length ? allowed.join(', ') : '(none, this tool has no filters)';
     if (!isPlainObject(filter)) {
-      throw invalid(`filter: expected an object, got ${Array.isArray(filter) ? 'array' : typeof filter}. Allowed filter keys for ${toolName}: ${allowedText}. You can also pass them as top-level arguments.`);
+      throw invalid(`filter: expected an object or a JSON string of an object, got ${Array.isArray(filter) ? 'array' : typeof filter}. Allowed filter keys for ${toolName}: ${allowedText}. You can also pass them as top-level arguments.`);
     }
     const unknown = Object.keys(filter).filter((key) => !allowed.includes(key));
     if (unknown.length) {
@@ -92,7 +119,7 @@ export function normalizeListArgs(
 
   if (page !== undefined && !('page' in properties) && 'page_size' in properties) {
     if (!isPlainObject(page) || Object.keys(page).some((key) => key !== 'size' && key !== 'number')) {
-      throw invalid('page: expected { size, number }, or pass page_size and page_number as top-level arguments.');
+      throw invalid('page: expected { size, number } (an object or a JSON string of one), or pass page_size and page_number as top-level arguments.');
     }
     if (page.size !== undefined) assign(out, 'page_size', page.size, 'page.size');
     if (page.number !== undefined) assign(out, 'page_number', page.number, 'page.number');
@@ -104,7 +131,7 @@ export function normalizeListArgs(
       throw invalid('sort: only one sort field is supported, pass sort_by and sort_order as top-level arguments.');
     }
     if (!isPlainObject(first) || typeof first.field !== 'string' || Object.keys(first).some((key) => key !== 'field' && key !== 'order')) {
-      throw invalid('sort: expected [{ field, order }], or pass sort_by and sort_order as top-level arguments.');
+      throw invalid('sort: expected [{ field, order }] (or a JSON string of it), or pass sort_by and sort_order as top-level arguments.');
     }
     assign(out, 'sort_by', first.field, 'sort.field');
     if (first.order !== undefined) assign(out, 'sort_order', first.order, 'sort.order');

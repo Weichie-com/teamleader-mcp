@@ -135,3 +135,78 @@ describe('validation errors name the field path', () => {
     expect(formatZodError((result as z.SafeParseError<unknown>).error)).toBe('input: Required (expected string)');
   });
 });
+
+// Claude Code serializes arguments that are not in the advertised schema as
+// strings, so "filter" arrived as '{"status":["open"]}' and was rejected.
+describe('filter, page and sort as JSON strings', () => {
+  it('maps a stringified filter on deals_list', async () => {
+    const { client, calls } = fakeClient();
+    const res = await callTool(client, 'teamleader_deals_list', {
+      filter: JSON.stringify({ status: ['open'], customer: { type: 'company', id: COMPANY }, phase_id: PHASE }),
+    });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].endpoint).toBe('deals.list');
+    expect(calls[0].body.filter).toEqual({ status: ['open'], customer: { type: 'company', id: COMPANY }, phase_id: PHASE });
+  });
+
+  it('maps a stringified filter on contacts_list', async () => {
+    const { client, calls } = fakeClient();
+    const res = await callTool(client, 'teamleader_contacts_list', { filter: '{"term":"Jansen"}' });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].endpoint).toBe('contacts.list');
+    expect(calls[0].body.filter).toMatchObject({ term: 'Jansen' });
+  });
+
+  it('maps stringified page and sort', async () => {
+    const { client, calls } = fakeClient();
+    const res = await callTool(client, 'teamleader_deals_list', {
+      filter: '{"status":["won"]}', page: '{"size":50,"number":2}', sort: '[{"field":"created_at","order":"desc"}]',
+    });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].body.page).toEqual({ size: 50, number: 2 });
+    expect(calls[0].body.sort).toEqual([{ field: 'created_at', order: 'desc' }]);
+  });
+
+  it('rejects an invalid JSON string with the clear error', async () => {
+    const { client, calls } = fakeClient();
+    const message = await errorOf(callTool(client, 'teamleader_deals_list', { filter: '{status: open' }));
+    expect(message).toMatch(/-32602/);
+    expect(message).toContain('filter: expected an object or a JSON string of an object, got string');
+    expect(message).toContain('Allowed filter keys for teamleader_deals_list');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects a JSON string of an array', async () => {
+    const { client, calls } = fakeClient();
+    const message = await errorOf(callTool(client, 'teamleader_deals_list', { filter: '[{"status":["open"]}]' }));
+    expect(message).toContain('filter: expected an object or a JSON string of an object, got array');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects a JSON string of null or a scalar', async () => {
+    const { client } = fakeClient();
+    for (const filter of ['null', '42', '"open"']) {
+      const message = await errorOf(callTool(client, 'teamleader_deals_list', { filter }));
+      expect(message).toContain('filter: expected an object or a JSON string of an object, got string');
+    }
+  });
+
+  it('rejects an oversized string before parsing', async () => {
+    const { client, calls } = fakeClient();
+    const filter = JSON.stringify({ term: 'x'.repeat(11 * 1024) });
+    const message = await errorOf(callTool(client, 'teamleader_contacts_list', { filter }));
+    expect(message).toMatch(/filter: JSON string is too long \(\d+ characters, max 10240\)/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('still validates keys inside a stringified filter', async () => {
+    const { client } = fakeClient();
+    const message = await errorOf(callTool(client, 'teamleader_deals_list', { filter: '{"value_from":1000}' }));
+    expect(message).toContain("filter: unrecognized key(s) 'value_from'");
+  });
+
+  it('leaves a tool that declares filter itself untouched', () => {
+    const args = { filter: '{"a":1}' };
+    expect(normalizeListArgs('x', { filter: { type: 'string' } }, args)).toBe(args);
+  });
+});
