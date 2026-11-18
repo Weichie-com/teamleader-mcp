@@ -20,8 +20,9 @@ import {
   PLAN_LIMITS,
   blockedCallParams,
   callLimitMessage,
-  isTrialExpired,
-  trialExpiredMessage,
+  pauseReason,
+  pausedMessage,
+  type PauseReason,
   type BlockedCall,
 } from './plan-limits.js';
 import { createMysqlFileLinkIssuer } from './file-links.js';
@@ -120,6 +121,9 @@ interface TenantRow extends RowDataPacket {
   plan: string;
   calls_this_month: number;
   trial_ends_at: string | null;
+  suspended_at: string | null;
+  billing_exempt: number;
+  subscription_status: string | null;
 }
 
 interface SessionEntry {
@@ -153,6 +157,9 @@ interface OAuthTokenRow extends RowDataPacket {
   calls_this_month: number;
   is_active: number;
   trial_ends_at: string | null;
+  suspended_at: string | null;
+  billing_exempt: number;
+  subscription_status: string | null;
   internal_id: string;
 }
 
@@ -232,7 +239,7 @@ function createPool(): Pool {
 
 async function getTenant(mcpUuid: string): Promise<TenantRow | undefined> {
   const [rows] = await pool.execute<TenantRow[]>(
-    'SELECT id, mcp_uuid, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month, trial_ends_at FROM tenants WHERE mcp_uuid = ?',
+    'SELECT id, mcp_uuid, company_name, company_id, access_token, refresh_token, token_expires_at, is_active, plan, calls_this_month, trial_ends_at, suspended_at, billing_exempt, subscription_status FROM tenants WHERE mcp_uuid = ?',
     [mcpUuid]
   );
   return rows[0];
@@ -365,6 +372,18 @@ async function incrementCallCount(tenantId: string): Promise<void> {
   );
 }
 
+/** JSON-RPC tools/call result carrying the pause message (not an HTTP error). */
+function pausedToolResult(body: unknown, reason: PauseReason, appUrl: string) {
+  return {
+    jsonrpc: '2.0',
+    id: (body as Record<string, unknown>).id ?? null,
+    result: {
+      content: [{ type: 'text', text: pausedMessage(reason, appUrl) }],
+      isError: true,
+    },
+  };
+}
+
 /** Record a tool call refused by the plan (limit or expired trial). Never throws. */
 function recordBlockedCall(call: BlockedCall): void {
   pool
@@ -391,6 +410,7 @@ async function resolveOAuthToken(
             c.user_id,
             tn.id AS internal_id, tn.access_token, tn.refresh_token,
             tn.token_expires_at, tn.plan, tn.calls_this_month, tn.is_active, tn.trial_ends_at,
+            tn.suspended_at, tn.billing_exempt, tn.subscription_status,
             u.email AS user_email, u.tl_access_token, u.tl_refresh_token,
             u.tl_token_expires_at, u.tl_token_invalid_at
        FROM mcp_access_tokens t
@@ -646,39 +666,23 @@ async function createApp(): Promise<express.Application> {
         res.status(404).json({ error: 'Tenant not found' });
         return;
       }
-      if (!tenant.is_active) {
-        res.status(403).json({ error: 'Tenant is deactivated' });
-        return;
-      }
-
-      // Trial expiry check
-      if (isTrialExpired(tenant)) {
+      // Paused tenant (suspended, inactive, or trial ended without a
+      // subscription): initialize and tools/list keep working, every tool
+      // call gets a normal result with the pause message instead of a 403.
+      const uuidPause = pauseReason(tenant);
+      if (uuidPause) {
         if (isToolsCall(req.body)) {
-          const requestId = (req.body as Record<string, unknown>).id ?? null;
-          const upgradeUrl = `${process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'}/billing/upgrade`;
           recordBlockedCall({
             tenantId: tenant.id,
             credentialId: null,
             userId: null,
             toolName: toolNameOf(req.body),
             plan: tenant.plan,
-            reason: 'trial_expired',
-            callLimit: PLAN_LIMITS.trial,
+            reason: uuidPause,
+            callLimit: tenant.plan in PLAN_LIMITS ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial,
             callsUsed: tenant.calls_this_month,
           });
-          res.status(200).json({
-            jsonrpc: '2.0',
-            id: requestId,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: trialExpiredMessage(upgradeUrl),
-                },
-              ],
-              isError: true,
-            },
-          });
+          res.status(200).json(pausedToolResult(req.body, uuidPause, process.env.APP_URL ?? 'https://teamleadermcp.weichie.app'));
           return;
         }
       }
@@ -1056,36 +1060,28 @@ async function createApp(): Promise<express.Application> {
       plan: tokenRow.plan,
       calls_this_month: tokenRow.calls_this_month,
       trial_ends_at: tokenRow.trial_ends_at,
+      suspended_at: tokenRow.suspended_at,
+      billing_exempt: tokenRow.billing_exempt,
+      subscription_status: tokenRow.subscription_status,
     } as TenantRow;
 
-    if (!tenant.is_active) {
-      res.status(403).json({ error: 'Tenant is deactivated' });
-      return;
-    }
-
-    // Expired trial: only tool calls are refused. initialize and tools/list
-    // keep working, so the connector still connects and the user sees the
-    // upgrade message on the first tool call.
-    if (isToolsCall(req.body) && isTrialExpired(tenant)) {
-      const requestId = (req.body as Record<string, unknown>).id ?? null;
+    // Paused tenant (suspended, inactive, or trial ended without a
+    // subscription): only tool calls are refused, with a normal tool result.
+    // initialize and tools/list keep working, so the connector still
+    // connects and the user sees the message on the first tool call.
+    const oauthPause = pauseReason(tenant);
+    if (oauthPause && isToolsCall(req.body)) {
       recordBlockedCall({
         tenantId: tenant.id,
         credentialId: tokenRow.credential_id,
         userId: (tokenRow.user_id as number | null) ?? null,
         toolName: toolNameOf(req.body),
         plan: tenant.plan,
-        reason: 'trial_expired',
-        callLimit: PLAN_LIMITS.trial,
+        reason: oauthPause,
+        callLimit: tenant.plan in PLAN_LIMITS ? PLAN_LIMITS[tenant.plan] : PLAN_LIMITS.trial,
         callsUsed: tenant.calls_this_month,
       });
-      res.status(200).json({
-        jsonrpc: '2.0',
-        id: requestId,
-        result: {
-          content: [{ type: 'text', text: trialExpiredMessage(`${APP_BASE_URL}/billing/upgrade`) }],
-          isError: true,
-        },
-      });
+      res.status(200).json(pausedToolResult(req.body, oauthPause, APP_BASE_URL));
       return;
     }
 

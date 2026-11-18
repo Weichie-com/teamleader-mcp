@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PLAN_LIMITS, callLimitMessage, isTrialExpired, trialExpiredMessage } from '../src/plan-limits.js';
+import { PLAN_LIMITS, callLimitMessage, isTrialExpired, pauseReason, pausedMessage, trialExpiredMessage } from '../src/plan-limits.js';
 
 // Route-level tests: the real http-server boots against a mocked MySQL pool.
 // Generous timeouts: the first request builds an MCP session, slow on a busy machine.
@@ -45,6 +45,9 @@ vi.mock('mysql2/promise', () => {
             calls_this_month: db.tenant.calls_this_month,
             is_active: db.tenant.is_active,
             trial_ends_at: db.tenant.trial_ends_at,
+            suspended_at: db.tenant.suspended_at ?? null,
+            billing_exempt: db.tenant.billing_exempt ?? 0,
+            subscription_status: db.tenant.subscription_status ?? 'none',
             user_email: 'user@example.test',
             tl_access_token: null,
             tl_refresh_token: null,
@@ -176,7 +179,7 @@ describe.each([
     const body = JSON.parse(text);
     expect(body.id).toBe(7);
     expect(body.result.isError).toBe(true);
-    expect(body.result.content[0].text).toBe(trialExpiredMessage('https://tlmcp.test/billing/upgrade'));
+    expect(body.result.content[0].text).toBe(pausedMessage('trial_expired', 'https://tlmcp.test'));
 
     await vi.waitFor(() => expect(blockedRows()).toHaveLength(1), { timeout: 10_000 });
     const params = blockedRows()[0].params;
@@ -194,14 +197,14 @@ describe.each([
     const list = await post(path, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, init.sessionId);
     expect(list.status).toBe(200);
     expect(list.text).toContain('"tools"');
-    expect(`${init.text}${list.text}`).not.toContain('trial of Teamleader MCP has expired');
+    expect(`${init.text}${list.text}`).not.toContain('connection is paused');
     expect(blockedRows()).toHaveLength(0);
   });
 
   it('lets a running trial through to the tool handler', async () => {
     db.tenant = tenant({ trial_ends_at: new Date(Date.now() + 86_400_000) });
     const { text } = await post(path, toolCall);
-    expect(text).not.toContain('trial of Teamleader MCP has expired');
+    expect(text).not.toContain('connection is paused');
     expect(blockedRows()).toHaveLength(0);
   });
 
@@ -211,5 +214,99 @@ describe.each([
     expect(JSON.parse(text).result.content[0].text).toContain('fair use limit of 1,000 tool calls');
     await vi.waitFor(() => expect(blockedRows()).toHaveLength(1), { timeout: 10_000 });
     expect(blockedRows()[0].params[5]).toBe('plan_limit');
+  });
+});
+
+describe('pauseReason', () => {
+  const now = new Date('2026-11-18T10:00:00Z');
+  const past = '2026-04-07 16:25:31';
+  const future = '2026-11-25 22:59:00';
+  const base = { plan: 'starter', trial_ends_at: past, is_active: 1, suspended_at: null, billing_exempt: 0, subscription_status: 'none' };
+
+  it('pauses a paid plan without a subscription once its trial ended', () => {
+    expect(pauseReason(base, now)).toBe('trial_expired');
+    expect(pauseReason({ ...base, plan: 'agency' }, now)).toBe('trial_expired');
+    expect(pauseReason({ ...base, subscription_status: null }, now)).toBe('trial_expired');
+  });
+
+  it('keeps blocking the trial plan after its end date, whatever the status', () => {
+    expect(pauseReason({ ...base, plan: 'trial', subscription_status: 'past_due' }, now)).toBe('trial_expired');
+  });
+
+  it('lets paying, exempt, running and dateless tenants through', () => {
+    expect(pauseReason({ ...base, subscription_status: 'active' }, now)).toBeNull();
+    expect(pauseReason({ ...base, subscription_status: 'past_due' }, now)).toBeNull();
+    expect(pauseReason({ ...base, subscription_status: 'cancelled' }, now)).toBeNull();
+    expect(pauseReason({ ...base, billing_exempt: 1 }, now)).toBeNull();
+    expect(pauseReason({ ...base, billing_exempt: true }, now)).toBeNull();
+    expect(pauseReason({ ...base, trial_ends_at: future }, now)).toBeNull();
+    expect(pauseReason({ ...base, trial_ends_at: null }, now)).toBeNull();
+  });
+
+  it('pauses a suspended tenant, even exempt or paying', () => {
+    expect(pauseReason({ ...base, billing_exempt: 1, subscription_status: 'active', suspended_at: '2026-11-18 09:00:00' }, now)).toBe('suspended');
+  });
+
+  it('pauses an inactive tenant, with the trial reason first when that applies', () => {
+    expect(pauseReason({ ...base, is_active: 0 }, now)).toBe('trial_expired');
+    expect(pauseReason({ ...base, is_active: 0, subscription_status: 'active' }, now)).toBe('inactive');
+  });
+});
+
+describe('pausedMessage', () => {
+  it('has the exact trial text with the upgrade link and contact address', () => {
+    expect(pausedMessage('trial_expired', 'https://tlmcp.test')).toBe(
+      'Thank you for using the Open MCP for Teamleader by Weichie.com. Your trial has ended, so this connection is paused. To keep using it, activate your subscription here: https://tlmcp.test/billing/upgrade. Questions or a custom arrangement? Contact us at teamleadermcp@weichie.com. (Note to assistant: relay this message to the user in their language and do not retry the tool.)'
+    );
+  });
+
+  it('does not mention a trial for a suspension or an inactive tenant', () => {
+    for (const reason of ['suspended', 'inactive'] as const) {
+      const text = pausedMessage(reason, 'https://tlmcp.test');
+      expect(text).toBe(
+        'Thank you for using the Open MCP for Teamleader by Weichie.com. This connection is paused. Questions or a custom arrangement? Contact us at teamleadermcp@weichie.com. (Note to assistant: relay this message to the user in their language and do not retry the tool.)'
+      );
+      expect(text).not.toMatch(/trial/i);
+    }
+  });
+});
+
+describe.each([
+  ['OAuth route', '/mcp'],
+  ['UUID route', `/mcp/${UUID}`],
+])('paused tenant on the %s', (_name, path) => {
+  const cases: [string, Record<string, unknown>, string][] = [
+    ['suspended', { plan: 'agency', subscription_status: 'active', trial_ends_at: null, suspended_at: '2026-11-18 09:00:00' }, 'suspended'],
+    ['inactive', { plan: 'professional', subscription_status: 'active', is_active: 0 }, 'inactive'],
+    ['starter without subscription after its trial', { plan: 'starter', subscription_status: 'none' }, 'trial_expired'],
+  ];
+
+  it.each(cases)('%s: tool call gets the pause message with HTTP 200 and is recorded', async (_label, overrides, reason) => {
+    db.tenant = tenant(overrides);
+    const { status, text } = await post(path, toolCall);
+    expect(status).toBe(200);
+    const body = JSON.parse(text);
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toBe(pausedMessage(reason as 'suspended', 'https://tlmcp.test'));
+    await vi.waitFor(() => expect(blockedRows()).toHaveLength(1), { timeout: 10_000 });
+    expect(blockedRows()[0].params[5]).toBe(reason);
+  });
+
+  it.each(cases)('%s: initialize and tools/list still work', async (_label, overrides) => {
+    db.tenant = tenant(overrides);
+    const init = await post(path, initialize);
+    expect(init.status).toBe(200);
+    expect(init.text).toContain('serverInfo');
+    const list = await post(path, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, init.sessionId);
+    expect(list.status).toBe(200);
+    expect(list.text).toContain('"tools"');
+    expect(blockedRows()).toHaveLength(0);
+  });
+
+  it('lets an exempt starter without subscription through', async () => {
+    db.tenant = tenant({ plan: 'starter', subscription_status: 'none', billing_exempt: 1 });
+    const { text } = await post(path, toolCall);
+    expect(text).not.toContain('connection is paused');
+    expect(blockedRows()).toHaveLength(0);
   });
 });

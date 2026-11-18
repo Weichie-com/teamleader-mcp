@@ -46,7 +46,55 @@ export function trialExpiredMessage(upgradeUrl: string): string {
   return `The ${TRIAL_DAYS}-day free trial of Teamleader MCP has expired. The user or a company admin can choose a plan at ${upgradeUrl}. ${RETRY_HINT}`;
 }
 
-export type BlockReason = 'plan_limit' | 'trial_expired';
+export const CONTACT_EMAIL = 'teamleadermcp@weichie.com';
+
+const RELAY_NOTE =
+  '(Note to assistant: relay this message to the user in their language and do not retry the tool.)';
+
+export type PauseReason = 'trial_expired' | 'suspended' | 'inactive';
+
+export interface PausableTenant {
+  plan: string;
+  trial_ends_at: string | Date | null;
+  is_active: number | boolean;
+  suspended_at?: string | Date | null;
+  billing_exempt?: number | boolean | null;
+  subscription_status?: string | null;
+}
+
+/**
+ * Why tool calls of this tenant get the pause message, or null when they run.
+ * Must match Tenant::pauseReason() in the Laravel app.
+ * - suspended: an admin set suspended_at. A Teamleader reconnect does not clear it.
+ * - trial_expired: trial_ends_at is past and the tenant is on the trial plan,
+ *   or on a paid plan that never got a subscription (status none). Tenants
+ *   with billing_exempt (manual arrangements) are skipped.
+ * - inactive: is_active is false (disconnected or switched off).
+ */
+export function pauseReason(tenant: PausableTenant, now: Date = new Date()): PauseReason | null {
+  if (tenant.suspended_at) return 'suspended';
+
+  if (!tenant.billing_exempt && tenant.trial_ends_at) {
+    const endsAt = new Date(tenant.trial_ends_at);
+    const ended = !Number.isNaN(endsAt.getTime()) && endsAt < now;
+    const status = tenant.subscription_status ?? 'none';
+    if (ended && (tenant.plan === 'trial' || status === 'none')) return 'trial_expired';
+  }
+
+  if (!tenant.is_active) return 'inactive';
+  return null;
+}
+
+export function pausedMessage(reason: PauseReason, appUrl: string): string {
+  const intro = 'Thank you for using the Open MCP for Teamleader by Weichie.com.';
+  const contact = `Questions or a custom arrangement? Contact us at ${CONTACT_EMAIL}.`;
+  if (reason === 'trial_expired') {
+    return `${intro} Your trial has ended, so this connection is paused. To keep using it, activate your subscription here: ${appUrl}/billing/upgrade. ${contact} ${RELAY_NOTE}`;
+  }
+  return `${intro} This connection is paused. ${contact} ${RELAY_NOTE}`;
+}
+
+export type BlockReason = 'plan_limit' | PauseReason;
 
 /** One row for the blocked_tool_calls table. */
 export interface BlockedCall {
