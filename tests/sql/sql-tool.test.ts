@@ -364,3 +364,71 @@ describe.skipIf(!OWNER_DSN)('SQL tool against Postgres', () => {
     expect(body.freshness[0].entity).toBe('deals');
   });
 });
+
+describe('SQL tool routing hints', () => {
+  const MIRRORED = [
+    'teamleader_companies_list',
+    'teamleader_contacts_list',
+    'teamleader_deals_list',
+    'teamleader_invoices_list',
+    'teamleader_quotations_list',
+    'teamleader_credit_notes_list',
+  ];
+  const HINT = 'For counting or aggregating, use teamleader_sql instead.';
+  type Tool = { name: string; description: string };
+  const listTools = async (context: ScopeContext): Promise<Tool[]> =>
+    (await handlers(context).get('tools/list')!({ method: 'tools/list', params: {} }, {})).tools;
+  const initialize = (context: ScopeContext) =>
+    handlers(context).get('initialize')!(
+      { method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
+      {}
+    );
+
+  it('leads the teamleader_sql description with when to use it and names the mirrored tables', async () => {
+    const sql = (await listTools({ sqlAddon: fakeAddon() })).find((t) => t.name === 'teamleader_sql')!;
+    expect(sql.description.startsWith('Use this for counts, totals, sums, averages, top N')).toBe(true);
+    for (const table of ['companies', 'contacts', 'deals', 'invoices', 'quotations', 'credit_notes', 'credit_note_lines', 'users', 'departments', 'deal_pipelines', 'deal_phases']) {
+      expect(sql.description).toContain(table);
+    }
+    expect(sql.description).toContain('every 15 minutes');
+    expect(sql.description).toContain('teamleader_sql_schema');
+  });
+
+  it('appends the hint to the mirrored list tools only when SQL is offered', async () => {
+    const withSql = await listTools({ sqlAddon: fakeAddon() });
+    const without = await listTools({});
+    for (const name of MIRRORED) {
+      const a = withSql.find((t) => t.name === name)!;
+      const b = without.find((t) => t.name === name)!;
+      expect(a.description).toBe(`${b.description} ${HINT}`);
+      expect(b.description).not.toContain('teamleader_sql');
+    }
+    // Other list tools stay untouched.
+    const tasksA = withSql.find((t) => t.name === 'teamleader_tasks_list')!;
+    const tasksB = without.find((t) => t.name === 'teamleader_tasks_list')!;
+    expect(tasksA.description).toBe(tasksB.description);
+  });
+
+  it('keeps the descriptions unchanged when the add-on is inactive or the user has no access', async () => {
+    const base = await listTools({});
+    const inactive = await listTools({ sqlAddon: { ...fakeAddon(), isActive: async () => false } });
+    const denied = await listTools({ sqlAddon: { ...fakeAddon(), hasAccess: async () => false } });
+    expect(inactive).toEqual(base);
+    expect(denied).toEqual(base);
+  });
+
+  it('adds no hint when scopes hide the SQL tools', async () => {
+    const tools = await listTools({ sqlAddon: fakeAddon(), scopes: ['tl:billing.read'] });
+    expect(tools.map((t) => t.name)).not.toContain('teamleader_sql');
+    for (const t of tools) expect(t.description).not.toContain(HINT);
+  });
+
+  it('sends the SQL routing instructions on initialize only when SQL is offered', async () => {
+    const withSql = await initialize({ sqlAddon: fakeAddon() });
+    expect(withSql.instructions).toMatch(/use teamleader_sql instead of paging a list tool/);
+    expect((await initialize({})).instructions).toBeUndefined();
+    expect((await initialize({ sqlAddon: { ...fakeAddon(), hasAccess: async () => false } })).instructions).toBeUndefined();
+    expect((await initialize({ sqlAddon: fakeAddon(), scopes: ['tl:billing.read'] })).instructions).toBeUndefined();
+    expect(withSql.serverInfo.name).toBe('teamleader-mcp');
+  });
+});

@@ -8,10 +8,13 @@
 import { buildUploadLink, buildDownloadLink, type FileLinkIssuer } from './file-links.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { SQL_TOOLS, SQL_TOOL_NAMES, SQL_NO_ACCESS_MESSAGE, auditDenied, runSqlTool, runSqlSchemaTool, sqlAccessDecision, type SqlAddon } from './sql/sql-tool.js';
+import { SQL_TOOLS, SQL_TOOL_NAMES, SQL_NO_ACCESS_MESSAGE, SQL_INSTRUCTIONS, SQL_LIST_HINT, SQL_MIRRORED_LIST_TOOLS, auditDenied, runSqlTool, runSqlSchemaTool, sqlAccessDecision, type SqlAddon } from './sql/sql-tool.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  InitializeRequestSchema,
+  type InitializeRequest,
+  type InitializeResult,
   ErrorCode,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -2213,10 +2216,10 @@ export function createServer(
   const migrateUrl = context.migrateUrl ?? `${appUrl}/migrate`;
 
   // List available tools — filtered by scopes / allowlist / deprecation phase.
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  async function buildToolList(): Promise<Array<{ name: string; description: string; inputSchema: unknown }>> {
     // Hard deprecation: only the migrate helper is exposed.
     if (context.deprecationPhase === 'migrate-only') {
-      return { tools: [buildMigrateTool(context.deprecationDates?.shutdown)] };
+      return [buildMigrateTool(context.deprecationDates?.shutdown)];
     }
 
     let tools = TOOLS as Array<{ name: string; description: string; inputSchema: unknown }>;
@@ -2248,7 +2251,25 @@ export function createServer(
       });
     }
 
-    return { tools };
+    // Steer counts and aggregates to SQL, only when SQL is really offered.
+    if (tools.some((t) => t.name === 'teamleader_sql')) {
+      tools = tools.map((t) =>
+        SQL_MIRRORED_LIST_TOOLS.has(t.name) ? { ...t, description: `${t.description} ${SQL_LIST_HINT}` } : t
+      );
+    }
+
+    return tools;
+  }
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await buildToolList() }));
+
+  // Server instructions carry the SQL routing rule, decided per session at
+  // initialize with the same checks as tools/list (add-on, access, scopes).
+  const sdkInitialize = (server as unknown as { _oninitialize: (r: InitializeRequest) => Promise<InitializeResult> })._oninitialize.bind(server);
+  server.setRequestHandler(InitializeRequestSchema, async (request) => {
+    const sqlOffered = context.sqlAddon !== undefined && (await buildToolList()).some((t) => t.name === 'teamleader_sql');
+    (server as unknown as { _instructions?: string })._instructions = sqlOffered ? SQL_INSTRUCTIONS : undefined;
+    return sdkInitialize(request);
   });
 
   // Handle tool calls — gate on scopes + deprecation phase.
