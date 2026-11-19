@@ -431,4 +431,21 @@ describe('SQL tool routing hints', () => {
     expect((await initialize({ sqlAddon: fakeAddon(), scopes: ['tl:billing.read'] })).instructions).toBeUndefined();
     expect(withSql.serverInfo.name).toBe('teamleader-mcp');
   });
+
+  it('keeps instructions per session: concurrent SQL and non-SQL sessions never see each other', async () => {
+    const sqlSession = handlers({ sqlAddon: fakeAddon() });
+    const plainSession = handlers({});
+    const init = (h: ReturnType<typeof handlers>) =>
+      h.get('initialize')!(
+        { method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
+        {}
+      );
+    const results = await Promise.all([init(sqlSession), init(plainSession), init(sqlSession), init(plainSession)]);
+    expect(results[0].instructions).toMatch(/teamleader_sql/);
+    expect(results[2].instructions).toMatch(/teamleader_sql/);
+    expect(results[1].instructions).toBeUndefined();
+    expect(results[3].instructions).toBeUndefined();
+    const plainTools = (await plainSession.get('tools/list')!({ method: 'tools/list', params: {} }, {})).tools;
+    for (const t of plainTools) expect(t.description).not.toContain(HINT);
+  });
 });
