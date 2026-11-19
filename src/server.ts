@@ -44,6 +44,7 @@ import * as tasks from './tools/tasks.js';
 import * as files from './tools/files.js';
 import * as lookups from './tools/lookups.js';
 import * as planning from './tools/planning.js';
+import * as cloudPlatforms from './tools/cloud-platforms.js';
 import { formatZodError } from './tools/validators.js';
 import { normalizeListArgs } from './tools/filter-alias.js';
 import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
@@ -630,7 +631,7 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_invoice_info',
-    description: 'Get details of a specific invoice by ID.',
+    description: 'Get details of a specific invoice by ID. The response has no customer link: use teamleader_cloud_url with type invoice for the public link the customer opens.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -807,7 +808,7 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_quotation_info',
-    description: 'Get details of a specific quotation by ID.',
+    description: 'Get details of a specific quotation by ID. The response has no customer link: use teamleader_cloud_url with type quotation for the CloudSign link the customer opens to view and sign.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -898,6 +899,18 @@ export const TOOLS = [
         id: { type: 'string', description: 'Quotation UUID' },
       },
       required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_cloud_url',
+    description: 'Get the public customer link (Teamleader cloud platform) for an invoice, quotation or ticket. For a quotation this is the CloudSign link where the customer views and signs it. This is not the backoffice web_url of invoices_list, which only works for logged-in Teamleader users. One CloudSign link can show all online quotations of the same deal. A quotation must be available on CloudSign (shared or sent online), otherwise Teamleader returns an error.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['invoice', 'quotation', 'ticket'], description: 'Entity type' },
+        id: { type: 'string', description: 'Invoice, quotation or ticket UUID' },
+      },
+      required: ['type', 'id'],
     },
   },
   
@@ -2720,6 +2733,10 @@ export function createServer(
         case 'teamleader_quotation_download': {
           const { id } = args as { id: string };
           const result = await quotations.downloadQuotation(client, id);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_cloud_url': {
+          const result = await cloudPlatforms.getCloudUrl(client, args);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         

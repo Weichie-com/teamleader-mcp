@@ -236,6 +236,7 @@ This server provides **42 tools** across all major Teamleader Focus features:
 | `teamleader_quotation_accept` | Mark as accepted |
 | `teamleader_quotation_delete` | Delete quotation |
 | `teamleader_quotation_download` | Get PDF link |
+| `teamleader_cloud_url` | Public customer link (CloudSign) for an invoice, quotation or ticket |
 
 ### Products (4 tools)
 | Tool | Description |

@@ -94,6 +94,9 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_quotation_send: { group: 'billing', mode: 'write' },
   teamleader_quotation_accept: { group: 'billing', mode: 'write' },
   teamleader_quotation_delete: { group: 'billing', mode: 'write' },
+  // Customer link for invoices, quotations and tickets. Billing: two of the
+  // three types are billing documents and there is no tickets group.
+  teamleader_cloud_url: { group: 'billing', mode: 'read' },
   teamleader_products_list: { group: 'billing', mode: 'read' },
   teamleader_product_info: { group: 'billing', mode: 'read' },
   teamleader_product_create: { group: 'billing', mode: 'write' },
