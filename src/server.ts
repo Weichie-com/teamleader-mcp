@@ -827,7 +827,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         deal_id: { type: 'string', description: 'Deal UUID (required)' },
-        name: { type: 'string', description: 'Quotation name/title. Only letters, numbers, spaces, "-" and "_".' },
+        name: { type: 'string', description: 'Quotation name/title. No emoji.' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Quotation line items' },
         text: { type: 'string', description: 'Quotation text (Markdown)' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
@@ -845,7 +845,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Quotation UUID (required)' },
-        name: { type: 'string', description: 'Quotation name/title. Only letters, numbers, spaces, "-" and "_".' },
+        name: { type: 'string', description: 'Quotation name/title. No emoji.' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Quotation line items' },
         text: { type: 'string', description: 'Quotation text (Markdown)' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },

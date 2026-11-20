@@ -79,10 +79,12 @@ const CurrencySchema = z.object({
   return z.NEVER;
 });
 
-// Teamleader rejects quotation names with other characters ("is an invalid name").
-const QUOTATION_NAME = /^[\p{L}\p{N} _-]*$/u;
-const QuotationNameSchema = z.string().refine((value) => QUOTATION_NAME.test(value), (value) => ({
-  message: `name may only contain letters, numbers, spaces, "-" and "_" (no emoji, punctuation or other special characters), got "${value}".`,
+// Teamleader rejects emoji in quotation names ("is an invalid name"). Its error
+// text claims only letters, numbers, spaces and "-_" are allowed, but names with
+// : & ' ( ) + , . @ [ ] are accepted in practice, so only emoji are blocked here.
+const QUOTATION_NAME_EMOJI = /(?![\u00A9\u00AE\u2122])[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D]/u;
+const QuotationNameSchema = z.string().refine((value) => !QUOTATION_NAME_EMOJI.test(value), (value) => ({
+  message: `name may not contain emoji, got "${value}". Remove the emoji and try again.`,
 }));
 
 const ExpirySchema = z.object({

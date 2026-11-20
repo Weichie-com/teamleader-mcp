@@ -94,19 +94,28 @@ describe('quotation currency and name', () => {
     expect(calls[0].body.currency).toEqual({ code: 'EUR', exchange_rate: 1 });
   });
 
-  it('accepts letters (accents included), numbers, spaces, - and _', async () => {
+  it.each([
+    'Offerte Café 2026-11_v2',
+    'Friday Office: overname website, hosting met staging en onderhoud',
+    'Offerte Stay & Play uitbreiding',
+    "Maison Maite: plugin update + credit nota's",
+    'Mailbox bestel@tifre.be naar SharePoint per project',
+    'posLink: SoftTouch-koppeling digitale cadeaubonnen (Jo.mode)',
+    'Offerte [WERKVERSIE] 2026/01',
+    'Brand™ 2026',
+  ])('passes the name %s through unchanged (names Teamleader accepted before)', async (name) => {
     const { client, calls } = fakeClient();
-    const res = await callTool(client, 'teamleader_quotation_create', { deal_id: DEAL, name: 'Offerte Café 2026-11_v2' });
+    const res = await callTool(client, 'teamleader_quotation_create', { deal_id: DEAL, name });
     expect(res.isError).toBeFalsy();
-    expect(calls[0].body.name).toBe('Offerte Café 2026-11_v2');
+    expect(calls[0].body.name).toBe(name);
   });
 
-  it.each(['Website 🚀', 'Offerte 2026/01', 'Fase 1: design'])('rejects the name %s before calling Teamleader', async (name) => {
+  it.each(['Website 🚀', 'Offerte ✅ klaar', 'Team 👩‍💻', 'Belgie 🇧🇪'])('rejects the emoji name %s before calling Teamleader', async (name) => {
     const { client, calls } = fakeClient();
     for (const tool of ['teamleader_quotation_create', 'teamleader_quotation_update']) {
       const args = tool.endsWith('create') ? { deal_id: DEAL, name } : { id: DEAL, name };
       const message = await errorOf(callTool(client, tool, args));
-      expect(message).toContain('name may only contain letters, numbers, spaces, "-" and "_"');
+      expect(message).toContain('name may not contain emoji');
     }
     expect(calls).toHaveLength(0);
   });
