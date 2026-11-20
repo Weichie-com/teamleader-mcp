@@ -827,12 +827,12 @@ export const TOOLS = [
       type: 'object',
       properties: {
         deal_id: { type: 'string', description: 'Deal UUID (required)' },
-        name: { type: 'string', description: 'Quotation name/title' },
+        name: { type: 'string', description: 'Quotation name/title. Only letters, numbers, spaces, "-" and "_".' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Quotation line items' },
         text: { type: 'string', description: 'Quotation text (Markdown)' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
         expiry: { type: 'object', properties: { expires_after: { type: ['string', 'null'], format: 'date', description: 'Expiry date in YYYY-MM-DD format (e.g. "2026-11-29"), or null for no expiry date. Not a duration: compute the date yourself.' }, action_after_expiry: { type: 'string', enum: ['lock', 'none'], description: 'What Teamleader does once the expiry date has passed: lock the quotation, or none' } }, required: ['action_after_expiry'], description: 'Expiry settings. Only available if the Teamleader account has access to quotation expiry.' },
-        currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number' } }, description: 'Currency settings' },
+        currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number', description: 'Required unless code is EUR (EUR defaults to 1)' } }, description: 'Currency settings. Leave out to use the account currency.' },
         discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage'] }, value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' } }, required: ['type', 'value'] }, description: 'Quotation-level discounts, percentage only (0 to 100). Teamleader does not support a fixed-amount discount on a quotation: for a fixed amount off, add a line with a negative unit_price.' },
       },
       required: ['deal_id'],
@@ -845,12 +845,12 @@ export const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Quotation UUID (required)' },
-        name: { type: 'string', description: 'Quotation name/title' },
+        name: { type: 'string', description: 'Quotation name/title. Only letters, numbers, spaces, "-" and "_".' },
         grouped_lines: { type: 'array', items: { type: 'object', properties: { section: { type: 'object', properties: { title: { type: 'string' } }, description: 'Section header' }, line_items: { type: 'array', items: { type: 'object', properties: { quantity: { type: 'number' }, description: { type: 'string' }, extended_description: { type: 'string' }, unit_price: { type: 'object', properties: { amount: { type: 'number' }, tax: { type: 'string', enum: ['excluding', 'including'] } }, required: ['amount'] }, tax_rate_id: { type: 'string' }, discount: { type: 'object', properties: { value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' }, type: { type: 'string', enum: ['percentage'] } }, required: ['type', 'value'], description: 'Line discount, percentage only (0 to 100). Teamleader has no fixed-amount discount: for a fixed amount off, lower unit_price or add a separate line with a negative unit_price.' }, product_id: { type: 'string' } }, required: ['quantity', 'description', 'unit_price', 'tax_rate_id'] } } }, required: ['line_items'] }, description: 'Quotation line items' },
         text: { type: 'string', description: 'Quotation text (Markdown)' },
         document_template_id: { type: 'string', description: 'Document template UUID for PDF layout' },
         expiry: { type: 'object', properties: { expires_after: { type: ['string', 'null'], format: 'date', description: 'Expiry date in YYYY-MM-DD format (e.g. "2026-11-29"), or null for no expiry date. Not a duration: compute the date yourself.' }, action_after_expiry: { type: 'string', enum: ['lock', 'none'], description: 'What Teamleader does once the expiry date has passed: lock the quotation, or none' } }, required: ['action_after_expiry'], description: 'Expiry settings. Only available if the Teamleader account has access to quotation expiry.' },
-        currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number' } }, description: 'Currency settings' },
+        currency: { type: 'object', properties: { code: { type: 'string', description: 'Currency code (e.g., EUR)' }, exchange_rate: { type: 'number', description: 'Required unless code is EUR (EUR defaults to 1)' } }, description: 'Currency settings. Leave out to use the account currency.' },
         discounts: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, type: { type: 'string', enum: ['percentage'] }, value: { type: 'number', minimum: 0, maximum: 100, description: 'Percentage between 0 and 100' } }, required: ['type', 'value'] }, description: 'Quotation-level discounts, percentage only (0 to 100). Teamleader does not support a fixed-amount discount on a quotation: for a fixed amount off, add a line with a negative unit_price.' },
       },
       required: ['id'],
@@ -1110,9 +1110,10 @@ export const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Time tracking UUID (required)' },
-        started_at: { type: 'string', description: 'Start datetime (ISO 8601)' },
-        ended_at: { type: 'string', description: 'End datetime (ISO 8601)' },
-        duration: { type: 'number', description: 'Duration in seconds' },
+        started_on: { type: 'string', description: 'Start date (YYYY-MM-DD), used with duration instead of started_at' },
+        started_at: { type: 'string', description: 'Start datetime (ISO 8601). When changing the time send a full pair: started_at + ended_at, started_at + duration, or started_on + duration' },
+        ended_at: { type: 'string', description: 'End datetime (ISO 8601), needs started_at' },
+        duration: { type: 'number', description: 'Duration in seconds, with started_at or started_on' },
         description: { type: 'string', description: 'Work description' },
         work_type_id: { type: 'string', description: 'Work type UUID' },
         subject_type: { type: 'string', enum: ['company', 'contact', 'event', 'todo', 'milestone', 'ticket'], description: 'Link to subject type (todo = legacy project task)' },
@@ -1373,7 +1374,16 @@ export const TOOLS = [
         start_date: { type: 'string', description: 'Start date (YYYY-MM-DD)' },
         end_date: { type: 'string', description: 'End date (YYYY-MM-DD)' },
         time_estimated: { type: 'object', properties: { value: { type: 'number' } }, description: 'Estimated time in seconds' },
-        assignee_ids: { type: 'array', items: { type: 'string' }, description: 'User UUIDs to assign' },
+        assignee_ids: {
+          type: 'array',
+          items: {
+            anyOf: [
+              { type: 'string' },
+              { type: 'object', properties: { type: { type: 'string', enum: ['user', 'team'] }, id: { type: 'string' } }, required: ['type', 'id'] },
+            ],
+          },
+          description: 'Assignees: user UUIDs, or {type: "user"|"team", id} objects to assign a team',
+        },
       },
       required: ['project_id', 'title'],
     },
@@ -1400,12 +1410,12 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_subscriptions_list',
-    description: 'List subscriptions from Teamleader Focus. Can filter by status (active/deactivated/cancelled), customer, department, or search term. Supports pagination and sorting.',
+    description: 'List subscriptions from Teamleader Focus. Can filter by status (active/deactivated), customer, department, or search term. Supports pagination and sorting.',
     inputSchema: {
       type: 'object',
       properties: {
         term: { type: 'string', description: 'Search term' },
-        status: { type: 'array', items: { type: 'string', enum: ['active', 'deactivated', 'cancelled'] }, description: 'Filter by status' },
+        status: { type: 'array', items: { type: 'string', enum: ['active', 'deactivated'] }, description: 'Filter by status' },
         department_id: { type: 'string', description: 'Filter by department UUID' },
         customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type' },
         customer_id: { type: 'string', description: 'Customer UUID' },
@@ -2960,6 +2970,9 @@ export function createServer(
         }
         case 'teamleader_emails_list': {
           const filter = args as email.EmailTrackingFilter;
+          if (!filter?.subject_type || !filter?.subject_id) {
+            throw new McpError(ErrorCode.InvalidParams, 'Validation error: subject_type and subject_id are both required');
+          }
           const result = await email.listTrackedEmails(client, filter);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }

@@ -110,7 +110,7 @@ function deriveBillingCycle(
 export const SubscriptionsListFilterSchema = z.object({
   ids: z.array(z.string().uuid()).optional(),
   term: z.string().optional().describe('Search term'),
-  status: z.array(z.enum(['active', 'deactivated', 'cancelled'])).optional(),
+  status: z.array(z.enum(['active', 'deactivated'])).optional(),
   department_id: z.string().uuid().optional(),
   customer: CustomerSchema.optional(),
   updated_since: z.string().optional(),

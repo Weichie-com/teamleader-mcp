@@ -62,10 +62,28 @@ const GroupedLinesSchema = z.object({
 
 const DiscountSchema = CommercialDiscountSchema('Quotation');
 
+// Teamleader requires exchange_rate whenever currency is sent. For EUR it is
+// always 1, so we fill it in; for any other code the caller must give it.
 const CurrencySchema = z.object({
   code: z.string().default('EUR'),
-  exchange_rate: z.number().optional(),
+  exchange_rate: z.number().positive().optional(),
+}).transform((currency, ctx) => {
+  const code = currency.code.toUpperCase();
+  if (currency.exchange_rate !== undefined) return { code, exchange_rate: currency.exchange_rate };
+  if (code === 'EUR') return { code, exchange_rate: 1 };
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ['exchange_rate'],
+    message: `currency.exchange_rate is required when currency.code is ${code} (only EUR defaults to 1). Give the rate as a number, or leave currency out to use the account currency.`,
+  });
+  return z.NEVER;
 });
+
+// Teamleader rejects quotation names with other characters ("is an invalid name").
+const QUOTATION_NAME = /^[\p{L}\p{N} _-]*$/u;
+const QuotationNameSchema = z.string().refine((value) => QUOTATION_NAME.test(value), (value) => ({
+  message: `name may only contain letters, numbers, spaces, "-" and "_" (no emoji, punctuation or other special characters), got "${value}".`,
+}));
 
 const ExpirySchema = z.object({
   expires_after: ExpiryDateSchema.nullable(),
@@ -80,7 +98,7 @@ export const QuotationsListFilterSchema = z.object({
 
 export const QuotationCreateSchema = z.object({
   deal_id: z.string().uuid(),
-  name: z.string().optional(),
+  name: QuotationNameSchema.optional(),
   currency: CurrencySchema.optional(),
   grouped_lines: z.array(GroupedLinesSchema).optional(),
   discounts: z.array(DiscountSchema).optional(),

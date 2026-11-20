@@ -113,7 +113,10 @@ export const TaskCreateSchema = z.object({
   start_date: z.string().optional().describe('YYYY-MM-DD'),
   end_date: z.string().optional().describe('YYYY-MM-DD'),
   time_estimated: TimeValueSchema.optional(),
-  assignee_ids: z.array(z.string().uuid()).optional(),
+  assignee_ids: z.array(z.union([
+    z.string().uuid(),
+    z.object({ type: z.enum(['user', 'team']), id: z.string().uuid() }).strict(),
+  ])).optional().describe('User UUIDs, or {type: "user"|"team", id} objects'),
 }).strict();
 
 // Task update schema
@@ -391,9 +394,10 @@ export async function tasksCreate(
   if (validated.end_date) body.end_date = validated.end_date;
   if (validated.time_estimated) body.time_estimated = validated.time_estimated;
   if (validated.assignee_ids) {
-    body.assignees = validated.assignee_ids.map(id => ({
-      assignee: { type: 'user', id }
-    }));
+    // projects-v2/tasks.create wants [{ type, id }]; the nested { assignee: {...} } shape is the response format.
+    body.assignees = validated.assignee_ids.map(a =>
+      typeof a === 'string' ? { type: 'user', id: a } : { type: a.type, id: a.id }
+    );
   }
   
   const response = await client.request<{ type: string; id: string }>('projects-v2/tasks.create', body);

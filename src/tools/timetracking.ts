@@ -81,20 +81,46 @@ export const TimeTrackingAddSchema = z.object({
   });
 
 // Schema for updating a time tracking entry
+// Time fields are optional on update, but once any of them is sent Teamleader
+// wants a complete pair, like on add: started_at + ended_at, started_at +
+// duration, or started_on + duration (a duration alone fails with
+// "started_on must be present").
+const hasTimeFields = (v: { started_at?: string; started_on?: string; ended_at?: string; duration?: number }) =>
+  v.started_at !== undefined || v.started_on !== undefined || v.ended_at !== undefined || v.duration !== undefined;
+
 export const TimeTrackingUpdateSchema = z.object({
   id: z.string().uuid(),
   work_type_id: z.string().uuid().optional().nullable(),
+  started_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'started_on must be a date in YYYY-MM-DD format').optional().describe('Date in YYYY-MM-DD format, used with duration instead of started_at'),
   started_at: z.string().optional().describe('ISO 8601 datetime'),
   ended_at: z.string().optional().describe('ISO 8601 datetime'),
   duration: z.number().int().positive().optional().describe('Duration in seconds'),
   description: z.string().optional().nullable(),
   subject: SubjectSchema.optional().nullable(),
   invoiceable: z.boolean().optional(),
-}).strict();
+}).strict()
+  .refine((v) => !hasTimeFields(v) || v.started_at !== undefined || v.started_on !== undefined, {
+    message: 'When changing the time, give started_at (with ended_at or duration) or started_on (with duration)',
+    path: ['started_at'],
+  })
+  .refine((v) => !hasTimeFields(v) || v.ended_at !== undefined || v.duration !== undefined, {
+    message: 'When changing the time, give ended_at or duration (in seconds)',
+    path: ['ended_at'],
+  })
+  .refine((v) => v.started_at !== undefined || v.ended_at === undefined, {
+    message: 'ended_at needs started_at; with started_on use duration',
+    path: ['ended_at'],
+  })
+  .transform(({ started_at, started_on, ended_at, duration, ...rest }) => {
+    if (started_at !== undefined && ended_at !== undefined) return { ...rest, started_at, ended_at };
+    if (started_at !== undefined) return { ...rest, started_at, duration };
+    if (started_on !== undefined) return { ...rest, started_on, duration };
+    return rest;
+  });
 
 export type TimeTrackingListFilter = z.input<typeof TimeTrackingListFilterSchema>;
 export type TimeTrackingAddInput = z.input<typeof TimeTrackingAddSchema>;
-export type TimeTrackingUpdateInput = z.infer<typeof TimeTrackingUpdateSchema>;
+export type TimeTrackingUpdateInput = z.input<typeof TimeTrackingUpdateSchema>;
 export type AddSubjectType = (typeof ADD_SUBJECT_TYPES)[number];
 export type SubjectType = (typeof SUBJECT_TYPES)[number];
 
