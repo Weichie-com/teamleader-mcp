@@ -90,6 +90,19 @@ describe('project_task_info', () => {
     expect(JSON.parse(res.content[0].text).note).toBe(PROJECT_TASK_FALLBACK_NOTE);
   });
 
+  it('audits a fallback as one call of the original tool', async () => {
+    const outcomes: any[] = [];
+    const onToolOutcome = (o: unknown) => outcomes.push(o);
+    const ok = fakeClient((endpoint) => (endpoint === 'tasks.info' ? { data: { id: TASK_ID } } : notFound()));
+    await callTool(ok.client, 'teamleader_project_task_info', { id: TASK_ID }, { onToolOutcome });
+    const missing = fakeClient(notFound);
+    await callTool(missing.client, 'teamleader_project_task_info', { id: TASK_ID }, { onToolOutcome });
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes.map((o) => o.toolName)).toEqual(['teamleader_project_task_info', 'teamleader_project_task_info']);
+    expect(outcomes[0].status).not.toBe(outcomes[1].status);
+    expect(outcomes[1].errorCode).toBe('tl_404');
+  });
+
   it('passes other errors through without a fallback', async () => {
     const { client, calls } = fakeClient(() => { throw new TeamleaderApiError('Bad request', 400, []); });
     const res = await callTool(client, 'teamleader_project_task_info', { id: TASK_ID });
