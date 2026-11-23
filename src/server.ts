@@ -1350,11 +1350,11 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_project_task_info',
-    description: 'Get details of a specific project task by ID.',
+    description: 'Get details of a task in a new (nextgen) project by ID. Takes task IDs from teamleader_project_tasks_list or a time entry subject of type nextgenTask. For regular tasks (time entry subject of type todo, teamleader_tasks_list) use teamleader_task_info.',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: 'Task UUID' },
+        id: { type: 'string', description: 'Project task UUID (new projects)' },
       },
       required: ['id'],
     },
@@ -1884,7 +1884,7 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_task_info',
-    description: 'Get detailed information about a specific standalone task.',
+    description: 'Get detailed information about a specific standalone task. Also takes the subject ID of a time entry with subject type todo.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2203,6 +2203,13 @@ export function createServer(
 
       throw error;
     }
+  }
+
+  /** Whether this connection's scopes and allowlist let it call the given tool. */
+  function mayCall(toolName: string): boolean {
+    if (context.scopes === undefined) return true;
+    if (context.toolAllowlist && !context.toolAllowlist.includes(toolName)) return false;
+    return permits(context.scopes, toolName).ok;
   }
 
   /**
@@ -3025,8 +3032,25 @@ export function createServer(
         }
         case 'teamleader_project_task_info': {
           const { id } = args as { id: string };
-          const result = await projectsV2.tasksInfo(client, id);
-          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+          try {
+            const result = await projectsV2.tasksInfo(client, id);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+          } catch (error) {
+            if (!(error instanceof TeamleaderApiError) || error.status !== 404) throw error;
+          }
+          // Models often pass the ID of a regular task (time entry subject "todo",
+          // teamleader_tasks_list) here. Answer it from tasks.info when this
+          // connection may call teamleader_task_info, instead of failing.
+          if (mayCall('teamleader_task_info')) {
+            try {
+              const task = await tasks.getTaskInfo(client, id);
+              return { content: [{ type: 'text', text: JSON.stringify({ ...task, note: PROJECT_TASK_FALLBACK_NOTE }, null, 2) }] };
+            } catch (error) {
+              const notFound = error instanceof z.ZodError || (error instanceof TeamleaderApiError && error.status === 404);
+              if (!notFound) throw error;
+            }
+          }
+          throw new TeamleaderApiError(PROJECT_TASK_NOT_FOUND, 404, []);
         }
         case 'teamleader_project_task_create': {
           const input = args as Parameters<typeof projectsV2.tasksCreate>[1];
@@ -3470,6 +3494,12 @@ export function createServer(
 
   return server;
 }
+
+export const PROJECT_TASK_FALLBACK_NOTE =
+  'This ID is a regular Teamleader task, not a task of a new project. It was looked up with tasks.info; use teamleader_task_info for IDs like this.';
+
+export const PROJECT_TASK_NOT_FOUND =
+  'No project task with this ID. teamleader_project_task_info only takes task IDs of new projects (from teamleader_project_tasks_list, or a time entry subject of type nextgenTask). For regular tasks (time entry subject of type todo, teamleader_tasks_list) use teamleader_task_info.';
 
 /** Message of a thrown error for the audit log; the class name says what kind it was. */
 function describeError(error: unknown): string {
