@@ -25,3 +25,18 @@ coverage/
 # Logs
 *.log
 npm-debug.log*
+
+# Internal notes (kept in teamleader-hostedmcp/docs/internal, never in this public repo)
+HOSTED-SERVICE.md
+IMPROVEMENTS.md
+SELF.md
+marketplace-entry.md
+LINKEDIN-POSTS.md
+DEMO-SCRIPT.md
+PUSH_COMMAND.txt
+push-now.sh
+push-updates.sh
+PRD-*.md
+*.internal.md
+internal/
+notes/
