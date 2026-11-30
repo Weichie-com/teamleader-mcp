@@ -7,7 +7,7 @@ Download from: https://claude.ai/download
 
 ### 2. Clone this repository
 ```bash
-git clone https://yamebe@bitbucket.org/weichieprojects/teamleader-mcp.git
+git clone https://github.com/Weichie-com/teamleader-mcp.git
 cd teamleader-mcp
 npm install
 npm run build

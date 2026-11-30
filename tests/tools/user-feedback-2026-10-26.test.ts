@@ -101,10 +101,10 @@ describe('1. tasks.list filters on completion and due date', () => {
 describe('2a. contacts.list email filter', () => {
   it('sends filter.email as an object with type primary', async () => {
     const { client, calls } = recordingClient({ [`${API}/contacts.list`]: { body: { data: [] } } });
-    await listContacts(client, { email: 'info@piedpiper.eu' }, undefined, [{ field: 'updated_at', order: 'desc' }]);
+    await listContacts(client, { email: 'info@example.org' }, undefined, [{ field: 'updated_at', order: 'desc' }]);
 
     expect(calls[0].json).toEqual({
-      filter: { email: { type: 'primary', email: 'info@piedpiper.eu' } },
+      filter: { email: { type: 'primary', email: 'info@example.org' } },
       sort: [{ field: 'updated_at', order: 'desc' }],
     });
   });
@@ -118,8 +118,8 @@ describe('2b. emailTracking.create payload', () => {
     await trackEmail(client, {
       subject: 'Offerte website',
       body: '<p>Hallo</p>',
-      from: 'sales@weichie.com',
-      to: ['info@piedpiper.eu'],
+      from: 'sales@example.com',
+      to: ['info@example.org'],
       sent_at: '2026-10-26T10:00:00+01:00',
       subject_type: 'deal',
       subject_id: DEAL_ID,
@@ -128,7 +128,7 @@ describe('2b. emailTracking.create payload', () => {
     expect(calls[0].json).toEqual({
       subject: { type: 'deal', id: DEAL_ID },
       title: 'Offerte website',
-      content: '<p>From: sales@weichie.com<br>To: info@piedpiper.eu<br>Sent: 2026-10-26T10:00:00+01:00</p><p>Hallo</p>',
+      content: '<p>From: sales@example.com<br>To: info@example.org<br>Sent: 2026-10-26T10:00:00+01:00</p><p>Hallo</p>',
     });
     expect(calls[0].json).not.toHaveProperty('linked_subject');
   });

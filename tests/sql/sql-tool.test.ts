@@ -353,7 +353,7 @@ describe.skipIf(!OWNER_DSN)('SQL tool against Postgres', () => {
 
   it('accepts a reader DSN with sslmode=no-verify (self-signed Coolify certificate)', async () => {
     const { parse } = await import('pg-connection-string');
-    expect(parse('postgresql://tl_reader:x@89.167.29.53:55432/tl_weichie?sslmode=no-verify').ssl).toEqual({ rejectUnauthorized: false });
+    expect(parse('postgresql://example_reader:x@203.0.113.10:5432/example_db?sslmode=no-verify').ssl).toEqual({ rejectUnauthorized: false });
   });
 
   it('lists tables, columns and freshness', async () => {

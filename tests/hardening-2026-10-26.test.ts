@@ -168,8 +168,8 @@ describe('error_detail', () => {
   });
 
   it('drops e-mail addresses and echoed values', () => {
-    const detail = errorDetail("Teamleader 403: Teamleader refused this request for jan@klant.be. Invalid enum value. Expected 'a' | 'b', received 'Geheim'")!;
-    expect(detail).not.toContain('jan@klant.be');
+    const detail = errorDetail("Teamleader 403: Teamleader refused this request for jan@example.com. Invalid enum value. Expected 'a' | 'b', received 'Geheim'")!;
+    expect(detail).not.toContain('jan@example.com');
     expect(detail).not.toContain('Geheim');
     expect(detail).toContain('<email>');
     expect(detail).toMatch(/^Teamleader 403: /);

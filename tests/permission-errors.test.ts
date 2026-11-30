@@ -50,16 +50,16 @@ describe('a Teamleader 403', () => {
     await expect(
       callTool(clientThatFails(forbidden), {
         scopes: ['tl:billing.read'],
-        actor: { email: 'lotte@weichie.com' },
+        actor: { email: 'user@example.com' },
       }),
-    ).rejects.toThrow(/lotte@weichie\.com/);
+    ).rejects.toThrow(/user@example\.com/);
   });
 
   it('tells the assistant not to retry, and who can fix it', async () => {
     await expect(
       callTool(clientThatFails(forbidden), {
         scopes: ['tl:billing.read'],
-        actor: { email: 'lotte@weichie.com' },
+        actor: { email: 'user@example.com' },
       }),
     ).rejects.toThrow(/administrator can grant it.*no point in retrying/s);
   });
@@ -73,7 +73,7 @@ describe('a Teamleader 403', () => {
   it('surfaces as an MCP error, not a raw API error', async () => {
     const err = await callTool(clientThatFails(forbidden), {
       scopes: ['tl:billing.read'],
-      actor: { email: 'lotte@weichie.com' },
+      actor: { email: 'user@example.com' },
     }).catch((e) => e);
 
     expect(err).toBeInstanceOf(McpError);
@@ -85,7 +85,7 @@ describe('a Teamleader 403', () => {
     const server = clientThatFails(new TeamleaderApiError('Server error', 500, []));
 
     await expect(
-      callTool(server, { scopes: ['tl:billing.read'], actor: { email: 'lotte@weichie.com' } }),
+      callTool(server, { scopes: ['tl:billing.read'], actor: { email: 'user@example.com' } }),
     ).resolves.toEqual({ content: [{ type: 'text', text: 'Teamleader 500: Server error' }], isError: true });
   });
 

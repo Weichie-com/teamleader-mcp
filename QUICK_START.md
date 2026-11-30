@@ -4,7 +4,7 @@ Connect your Teamleader account to Claude Desktop in 5 minutes!
 
 ## Step 1: Clone & Install
 ```bash
-git clone https://yamebe@bitbucket.org/weichieprojects/teamleader-mcp.git
+git clone https://github.com/Weichie-com/teamleader-mcp.git
 cd teamleader-mcp
 npm install
 npm run build

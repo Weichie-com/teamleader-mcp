@@ -96,11 +96,11 @@ describe('quotation currency and name', () => {
 
   it.each([
     'Offerte Café 2026-11_v2',
-    'Friday Office: overname website, hosting met staging en onderhoud',
-    'Offerte Stay & Play uitbreiding',
-    "Maison Maite: plugin update + credit nota's",
-    'Mailbox bestel@tifre.be naar SharePoint per project',
-    'posLink: SoftTouch-koppeling digitale cadeaubonnen (Jo.mode)',
+    'Acme Office: overname website, hosting met staging en onderhoud',
+    'Offerte Fun & Games uitbreiding',
+    "Maison Exemple: plugin update + credit nota's",
+    'Mailbox orders@example.com naar SharePoint per project',
+    'ShopLink: POS-koppeling digitale cadeaubonnen (Shop.example)',
     'Offerte [WERKVERSIE] 2026/01',
     'Brand™ 2026',
   ])('passes the name %s through unchanged (names Teamleader accepted before)', async (name) => {
