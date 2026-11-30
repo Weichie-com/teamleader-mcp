@@ -1,11 +1,11 @@
-<p align="center">
-  <img src="https://www.teamleader.eu/hs-fs/hubfs/Logos/logo-teamleader-focus.png" alt="Teamleader Focus" width="300">
-</p>
-
 <h1 align="center">Teamleader MCP Server</h1>
 
 <p align="center">
   <strong>Control Teamleader Focus with natural language through the Model Context Protocol</strong>
+</p>
+
+<p align="center">
+  <em>Not affiliated with or endorsed by Teamleader NV.</em>
 </p>
 
 <p align="center">
@@ -445,6 +445,8 @@ See [ROADMAP.md](ROADMAP.md) for details.
 ## License
 
 MIT License - see [LICENSE](LICENSE) file.
+
+Not affiliated with or endorsed by Teamleader NV. Teamleader and Teamleader Focus are trademarks of their respective owner.
 
 ---
 
