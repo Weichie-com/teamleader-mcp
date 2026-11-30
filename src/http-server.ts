@@ -39,6 +39,7 @@ import {
 import { TokenRefresher, type TokenSubject } from './auth/token-refresh.js';
 import { createMysqlTokenStore } from './auth/token-store.js';
 import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
+import { createCorsMiddleware, parseAllowedOrigins } from './cors.js';
 import { readerPool, type SqlAddon, type SqlAuditEntry } from './sql/sql-tool.js';
 import { classifyApiCall, chunkToBuffer, rpcMethodOf, type CallClassification } from './call-classification.js';
 
@@ -617,14 +618,8 @@ async function createApp(): Promise<express.Application> {
     next();
   });
 
-  // CORS headers for MCP protocol
-  app.use((_req: Request, res: Response, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, mcp-session-id');
-    res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id');
-    next();
-  });
+  // CORS only for allowlisted browser origins, see src/cors.ts.
+  app.use(createCorsMiddleware(parseAllowedOrigins(process.env.MCP_CORS_ALLOWED_ORIGINS)));
 
   let disabledUuidRoute: DisabledUuidRoute | null = null;
   if (UUID_ROUTE_DISABLED) {
