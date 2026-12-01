@@ -2536,3 +2536,50 @@ export const mockTasks = {
     id: 'new-task-uuid',
   },
 };
+
+// ============================================================================
+// MEETINGS MOCKS
+// ============================================================================
+
+// Response shape per @teamleader/focus-api-specification 1.251.0 (meetings.list example).
+export const mockMeetings = {
+  list: {
+    data: [
+      {
+        id: 'f29abf48-337d-44b4-aad4-585f5277a456',
+        title: 'Kick-off',
+        description: 'Project kick-off at the client',
+        created_at: '2026-11-20T10:33:45+00:00',
+        created_by: { type: 'user', id: 'b5094b3f-bb7a-4391-b01b-e709773f3509' },
+        scheduled_at: '2026-12-04T09:00:00+00:00',
+        duration: { unit: 'min', value: 60 },
+        estimated_time: { total: { unit: 'min', value: 60 } },
+        customer: { type: 'company', id: '22222222-2222-2222-2222-222222222222' },
+        project: { type: 'project', id: 'bbbb772b-e7ad-46c5-935c-b0f6ef61d6bc' },
+        milestone: null,
+        attendees: [{ type: 'user', id: 'b5094b3f-bb7a-4391-b01b-e709773f3509' }],
+        status: 'open',
+        recurrence: null,
+      },
+    ],
+    meta: { page: { size: 20, number: 1 }, matches: 1 },
+  },
+  info: {
+    data: {
+      id: 'f29abf48-337d-44b4-aad4-585f5277a456',
+      title: 'Kick-off',
+      description: 'Project kick-off at the client',
+      created_at: '2026-11-20T10:33:45+00:00',
+      scheduled_at: '2026-12-04T09:00:00+00:00',
+      duration: { unit: 'min', value: 60 },
+      tracked_time: { total: { unit: 'min', value: 45 } },
+      customer: { type: 'company', id: '22222222-2222-2222-2222-222222222222' },
+      project: null,
+      milestone: null,
+      attendees: [{ type: 'user', id: 'b5094b3f-bb7a-4391-b01b-e709773f3509' }],
+      status: 'open',
+    },
+  },
+  schedule: { type: 'meeting', id: '00ed6266-a5bd-4aac-a292-2582017b6400' },
+  createReport: { type: 'meetingReport', id: 'f4baa515-c813-4ca2-bfc2-a646d985e58d' },
+};

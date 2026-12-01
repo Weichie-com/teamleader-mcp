@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - Unreleased (proposal)
+
+Checked against `@teamleader/focus-api-specification` 1.251.0 (2026-11-30).
+
+### Added
+
+- Meetings: `teamleader_meetings_list`, `teamleader_meeting_info`,
+  `teamleader_meeting_schedule`, `teamleader_meeting_update`,
+  `teamleader_meeting_complete`, `teamleader_meeting_delete` and
+  `teamleader_meeting_create_report`. Parameters follow the spec: at least one
+  user attendee, `project_id` and `milestone_id` are mutually exclusive,
+  `group_id` requires `project_id`, a report attaches to a contact, company or
+  deal. Scope group `time`, like calendar events.
+- `teamleader_call_delete` (`calls.delete`, new in the spec). Scope group
+  `notes_calls`.
+- `teamleader_note_delete` (`notes.delete`). Scope group `notes_calls`.
+
+### Changed
+
+- `teamleader_call_complete` no longer says calls cannot be deleted.
+
+### Notes
+
+- No new scope groups, so existing OAuth grants keep working. The hosted app
+  must add the nine tools to `config/mcp_tools.php` when it bumps this
+  submodule, or its scope registry sync test fails.
+
 ## [2.0.0] - 2026-09-06
 
 ### Added
