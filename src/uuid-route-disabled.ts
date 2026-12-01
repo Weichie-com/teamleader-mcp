@@ -134,7 +134,7 @@ export function createDisabledUuidRoute(options: DisabledUuidRouteOptions): Disa
             serverInfo: {
               name: 'teamleader-mcp',
               title: 'Teamleader Focus (reconnect required)',
-              version: '2.4.1',
+              version: '2.4.2',
             },
             instructions: `${message}\n\nTell the user this message in full before doing anything else. No Teamleader data is available on this connection.`,
           },
