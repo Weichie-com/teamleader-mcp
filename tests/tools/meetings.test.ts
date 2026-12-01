@@ -119,6 +119,19 @@ describe('Meetings Tools', () => {
       expect(lastBody('meetings.schedule').group_id).toBe(GROUP_UUID);
     });
 
+    it('omits blank optional strings instead of sending them', async () => {
+      await scheduleMeeting(client, {
+        ...base,
+        description: '',
+        project_id: ' ',
+        group_id: '',
+        milestone_id: '',
+        deal_id: '',
+        work_order_id: '  ',
+      });
+      expect(lastBody('meetings.schedule')).toEqual(base);
+    });
+
     it('requires at least one user attendee', async () => {
       await expect(
         scheduleMeeting(client, { ...base, attendees: [{ type: 'contact', id: CONTACT_UUID }] }),
@@ -155,6 +168,30 @@ describe('Meetings Tools', () => {
       expect(lastBody('meetings.update')).toEqual({
         id: MEETING_UUID, title: 'Moved', description: null, customer: null, deal_id: null,
       });
+    });
+
+    it('sends null instead of an empty description', async () => {
+      await updateMeeting(client, { id: MEETING_UUID, description: '' });
+      expect(lastBody('meetings.update')).toEqual({ id: MEETING_UUID, description: null });
+    });
+
+    it('turns blank or whitespace-only nullable fields into null', async () => {
+      await updateMeeting(client, {
+        id: MEETING_UUID,
+        description: '   ',
+        project_id: '',
+        group_id: ' ',
+        milestone_id: '',
+        deal_id: '\t',
+      });
+      expect(lastBody('meetings.update')).toEqual({
+        id: MEETING_UUID, description: null, project_id: null, group_id: null, milestone_id: null, deal_id: null,
+      });
+    });
+
+    it('keeps a non-empty description as is', async () => {
+      await updateMeeting(client, { id: MEETING_UUID, description: ' Agenda ' });
+      expect(lastBody('meetings.update')).toEqual({ id: MEETING_UUID, description: ' Agenda ' });
     });
 
     it('rejects an attendee list without a user', async () => {
@@ -264,6 +301,23 @@ describe('Meetings Tools', () => {
         sort: [{ field: 'scheduled_at', order: 'desc' }],
         includes: 'pagination',
       });
+    });
+
+    it('clears fields when the update tool gets empty strings', async () => {
+      await callTool('teamleader_meeting_update', {
+        id: MEETING_UUID, description: '', customer_type: '', customer_id: '', deal_id: '', project_id: '', group_id: '', milestone_id: '',
+      });
+      expect(lastBody('meetings.update')).toEqual({
+        id: MEETING_UUID, description: null, customer: null, deal_id: null, project_id: null, group_id: null, milestone_id: null,
+      });
+
+      await callTool('teamleader_meeting_update', { id: MEETING_UUID, customer_type: 'company', customer_id: ' ' });
+      expect(lastBody('meetings.update')).toEqual({ id: MEETING_UUID, customer: null });
+    });
+
+    it('omits empty customer and description on the schedule tool', async () => {
+      await callTool('teamleader_meeting_schedule', { ...base, description: '', customer_type: '', customer_id: '' });
+      expect(lastBody('meetings.schedule')).toEqual(base);
     });
 
     it('refuses customer_type without customer_id before calling Teamleader', async () => {

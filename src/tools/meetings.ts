@@ -206,11 +206,41 @@ export async function getMeetingInfo(
   return client.request<Meeting>('meetings.info', body);
 }
 
+// Teamleader rejects an empty string for these fields ("must be a non-empty
+// string or must be null"), and models often send "" to mean "no value".
+const isBlank = (value: unknown): boolean => typeof value === 'string' && value.trim() === '';
+
+const SCHEDULE_OPTIONAL_STRINGS = [
+  'description', 'project_id', 'group_id', 'milestone_id', 'deal_id', 'work_order_id',
+] as const;
+
+const UPDATE_NULLABLE_FIELDS = [
+  'description', 'project_id', 'group_id', 'milestone_id', 'deal_id',
+] as const;
+
+/** Drops blank optional strings so schedule never sends "". */
+export function normalizeScheduleInput(input: MeetingScheduleInput): MeetingScheduleInput {
+  const out: Record<string, unknown> = { ...input };
+  for (const key of SCHEDULE_OPTIONAL_STRINGS) {
+    if (isBlank(out[key])) delete out[key];
+  }
+  return out as MeetingScheduleInput;
+}
+
+/** Turns blank nullable strings into null so update clears the field instead of failing. */
+export function normalizeUpdateInput(input: MeetingUpdateInput): MeetingUpdateInput {
+  const out: Record<string, unknown> = { ...input };
+  for (const key of UPDATE_NULLABLE_FIELDS) {
+    if (isBlank(out[key])) out[key] = null;
+  }
+  return out as MeetingUpdateInput;
+}
+
 export async function scheduleMeeting(
   client: TeamleaderClient,
   input: MeetingScheduleInput,
 ): Promise<CreateResponse> {
-  const validated = MeetingScheduleSchema.parse(input);
+  const validated = MeetingScheduleSchema.parse(normalizeScheduleInput(input));
   return client.create('meetings.schedule', validated);
 }
 
@@ -218,7 +248,7 @@ export async function updateMeeting(
   client: TeamleaderClient,
   input: MeetingUpdateInput,
 ): Promise<void> {
-  const validated = MeetingUpdateSchema.parse(input);
+  const validated = MeetingUpdateSchema.parse(normalizeUpdateInput(input));
   await client.request('meetings.update', validated);
 }
 

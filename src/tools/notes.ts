@@ -6,9 +6,10 @@
  * - POST notes.create - Create a note
  * - POST notes.update - Update a note
  *
- * Note: Teamleader Focus does NOT expose notes.info or notes.delete.
- * Get note details by listing notes on the parent subject and filtering
- * client-side. There is no API surface to delete a note.
+ * - POST notes.delete - Delete a note
+ *
+ * There is no notes.info: get note details by listing notes on the parent
+ * subject and filtering client-side.
  */
 
 import { z } from 'zod';
@@ -18,8 +19,32 @@ import type { TeamleaderClient, ApiResponse, CreateResponse } from '../client/te
 // ZOD SCHEMAS
 // ============================================================================
 
+/**
+ * Subject types accepted by notes.list and notes.create (Focus API spec 1.251.0).
+ * milestone and ticket were removed: Teamleader rejects them with a 400
+ * validation error (verified live on 2026-12-01).
+ */
+export const NOTE_SUBJECT_TYPES = [
+  'company',
+  'contact',
+  'creditNote',
+  'deal',
+  'incomingCreditNote',
+  'incomingInvoice',
+  'invoice',
+  'meeting',
+  'nextgenProject',
+  'product',
+  'project',
+  'quotation',
+  'receipt',
+  'subscription',
+] as const;
+
+export type NoteSubjectType = (typeof NOTE_SUBJECT_TYPES)[number];
+
 const SubjectSchema = z.object({
-  type: z.enum(['contact', 'company', 'deal', 'project', 'milestone', 'ticket']).describe('The type of subject the note is attached to'),
+  type: z.enum(NOTE_SUBJECT_TYPES).describe('The type of subject the note is attached to'),
   id: z.string().uuid().describe('The UUID of the subject'),
 });
 

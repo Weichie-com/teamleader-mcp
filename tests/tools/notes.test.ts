@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockNotes, createMockFetch } from '../mocks/teamleader.js';
-import { listNotes, createNote, updateNote } from '../../src/tools/notes.js';
+import {
+  listNotes,
+  createNote,
+  updateNote,
+  NOTE_SUBJECT_TYPES,
+  NotesListFilterSchema,
+  NoteCreateSchema,
+} from '../../src/tools/notes.js';
+import { TOOLS } from '../../src/server.js';
 import { TeamleaderClient } from '../../src/client/teamleader.js';
 
 describe('Notes Tools', () => {
@@ -69,4 +77,32 @@ describe('Notes Tools', () => {
     });
   });
 
+});
+
+describe('notes subject types (Focus API spec 1.251.0)', () => {
+  const id = 'f1dfb84c-3c29-4548-9b9b-9090a080742a';
+
+  it('accepts every subject type from the spec', () => {
+    expect([...NOTE_SUBJECT_TYPES].sort()).toEqual([
+      'company', 'contact', 'creditNote', 'deal', 'incomingCreditNote', 'incomingInvoice',
+      'invoice', 'meeting', 'nextgenProject', 'product', 'project', 'quotation', 'receipt', 'subscription',
+    ]);
+    for (const type of NOTE_SUBJECT_TYPES) {
+      expect(NotesListFilterSchema.safeParse({ subject: { type, id } }).success).toBe(true);
+      expect(NoteCreateSchema.safeParse({ subject: { type, id }, content: 'x' }).success).toBe(true);
+    }
+  });
+
+  it.each(['milestone', 'ticket'])('rejects %s, which Teamleader no longer accepts', (type) => {
+    expect(NotesListFilterSchema.safeParse({ subject: { type, id } }).success).toBe(false);
+    expect(NoteCreateSchema.safeParse({ subject: { type, id }, content: 'x' }).success).toBe(false);
+  });
+
+  it('exposes the same enum on the MCP tool definitions', () => {
+    for (const name of ['teamleader_notes_list', 'teamleader_note_create']) {
+      const tool = TOOLS.find((t) => t.name === name);
+      const props = tool?.inputSchema.properties as Record<string, { enum?: string[] }>;
+      expect(props.subject_type.enum).toEqual([...NOTE_SUBJECT_TYPES]);
+    }
+  });
 });

@@ -1551,11 +1551,11 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_notes_list',
-    description: 'List internal notes attached to a contact, company, deal, project, milestone, or ticket.',
+    description: 'List internal notes attached to a company, contact, deal, project, meeting, invoice, quotation or another supported subject. Meeting reports are not notes: Teamleader stores them as a PDF file on the customer the report was attached to, so read them with teamleader_files_list and teamleader_file_download.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_type: { type: 'string', enum: [...notes.NOTE_SUBJECT_TYPES], description: 'Subject type (required)' },
         subject_id: { type: 'string', description: 'Subject UUID (required)' },
         page_size: { type: 'number', description: 'Results per page (default: 20)' },
         page_number: { type: 'number', description: 'Page number (default: 1)' },
@@ -1565,11 +1565,11 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_note_create',
-    description: 'Create an internal note on a contact, company, deal, project, milestone, or ticket.',
+    description: 'Create an internal note on a company, contact, deal, project, meeting, invoice, quotation or another supported subject.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_type: { type: 'string', enum: [...notes.NOTE_SUBJECT_TYPES], description: 'Subject type (required)' },
         subject_id: { type: 'string', description: 'Subject UUID (required)' },
         content: { type: 'string', description: 'Note text content (required)' },
         reminder_at: { type: 'string', description: 'Reminder datetime (optional)' },
@@ -1891,7 +1891,7 @@ export const TOOLS = [
   {
     name: 'teamleader_meeting_update',
     description:
-      'Update a meeting. All fields are optional except id. When attendees are given, the list replaces the current one and must contain at least one user. Pass null for description, customer, project_id, group_id, milestone_id or deal_id to clear it.',
+      'Update a meeting. All fields are optional except id. When attendees are given, the list replaces the current one and must contain at least one user. Pass null (or an empty string) for description, customer_id, project_id, group_id, milestone_id or deal_id to clear it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3284,7 +3284,7 @@ export function createServer(
             page_size?: number;
             page_number?: number;
           };
-          const filter = { subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id } };
+          const filter = { subject: { type: subject_type as notes.NoteSubjectType, id: subject_id } };
           const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
           const result = await notes.listNotes(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
@@ -3297,7 +3297,7 @@ export function createServer(
             reminder_at?: string;
           };
           const input = {
-            subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id },
+            subject: { type: subject_type as notes.NoteSubjectType, id: subject_id },
             content,
             reminder_at,
           };
@@ -3507,10 +3507,12 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_meeting_schedule': {
-          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingScheduleInput, 'customer'> & {
-            customer_type?: 'contact' | 'company';
+          const { customer_type: rawType, customer_id: rawId, ...rest } = args as Omit<meetings.MeetingScheduleInput, 'customer'> & {
+            customer_type?: 'contact' | 'company' | '';
             customer_id?: string;
           };
+          const customer_type = rawType?.trim() ? rawType : undefined;
+          const customer_id = rawId?.trim() ? rawId : undefined;
           if (!!customer_type !== !!customer_id) {
             throw new Error('customer_type and customer_id must be given together');
           }
@@ -3522,10 +3524,13 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_meeting_update': {
-          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingUpdateInput, 'customer'> & {
-            customer_type?: 'contact' | 'company';
+          const { customer_type: rawType, customer_id: rawId, ...rest } = args as Omit<meetings.MeetingUpdateInput, 'customer'> & {
+            customer_type?: 'contact' | 'company' | '';
             customer_id?: string | null;
           };
+          const customer_type = rawType?.trim() ? rawType : undefined;
+          // A blank customer_id means "no customer", like null.
+          const customer_id = typeof rawId === 'string' && rawId.trim() === '' ? null : rawId;
           const input: meetings.MeetingUpdateInput = { ...rest };
           if (customer_id === null) {
             input.customer = null;
