@@ -49,6 +49,7 @@ import * as lookups from './tools/lookups.js';
 import * as planning from './tools/planning.js';
 import * as cloudPlatforms from './tools/cloud-platforms.js';
 import * as meetings from './tools/meetings.js';
+import * as meetingReports from './tools/meeting-reports.js';
 import { formatZodError } from './tools/validators.js';
 import { normalizeListArgs } from './tools/filter-alias.js';
 import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
@@ -1938,7 +1939,7 @@ export const TOOLS = [
   {
     name: 'teamleader_meeting_create_report',
     description:
-      'Create a report for a meeting and attach it to a contact, company or deal. The report holds a summary and optional custom field values.',
+      'Create a report for a meeting and attach it to a contact, company or deal. The report holds a summary and optional custom field values. A report cannot be edited or deleted afterwards through the API: Teamleader stores it as a PDF in the "Afspraakverslagen" folder of the record it is attached to. For anything that must stay editable, use teamleader_note_create with subject_type meeting instead. The response includes the file_id and file_name of the generated PDF when it was found; read the report back with teamleader_meeting_report_info.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1949,6 +1950,22 @@ export const TOOLS = [
         custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field definition UUID' }, value: { description: 'Value: string, number, boolean, array of option ids, or { type, id } for a related object' } }, required: ['id', 'value'] }, description: 'Custom field values (optional)' },
       },
       required: ['id', 'attach_to_type', 'attach_to_id'],
+    },
+  },
+
+  {
+    name: 'teamleader_meeting_report_info',
+    description:
+      'Read back a meeting report (read-only). Teamleader has no endpoint for reports, so this finds the PDF Teamleader generated and returns its text plus file_id and file_name. Pass report_id (the id teamleader_meeting_create_report returned; works for reports created through this server), or meeting_id (searches the PDF by the meeting date on the meeting customer, or on subject_type + subject_id when given), or subject_type + subject_id + date (YYYY-MM-DD) for older reports.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        report_id: { type: 'string', description: 'meetingReport UUID returned by teamleader_meeting_create_report' },
+        meeting_id: { type: 'string', description: 'Meeting UUID; the report date is taken from the meeting' },
+        subject_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Record the report was attached to' },
+        subject_id: { type: 'string', description: 'UUID of that contact, company or deal' },
+        date: { type: 'string', description: 'Report date YYYY-MM-DD (as in the PDF name), when there is no meeting_id' },
+      },
     },
   },
 
@@ -2269,6 +2286,11 @@ export interface ScopeContext {
    * in the stdio CLI, where file_download falls back to Teamleader's own URL.
    */
   fileLinks?: FileLinkIssuer;
+  /**
+   * Remembers which PDF Teamleader generated for a meeting report (hosted
+   * server only). Absent in the stdio CLI: reading back then searches by name.
+   */
+  meetingReports?: meetingReports.MeetingReportStore;
   /**
    * Teamleader SQL add-on. Present only when the tenant has the add-on
    * active; the SQL tools are listed and callable only then.
@@ -3567,7 +3589,31 @@ export function createServer(
             ...(summary !== undefined ? { summary } : {}),
             ...(custom_fields ? { custom_fields } : {}),
           };
+          const startedAt = new Date();
           const result = await meetings.createMeetingReport(client, input);
+          const lookup = await meetingReports.findNewReportPdf(client, input.attach_to, startedAt);
+          const reportId = (result as { data?: { id?: string } }).data?.id;
+          if (lookup.file && reportId && context.meetingReports) {
+            try {
+              await context.meetingReports.save({
+                reportId,
+                meetingId: id,
+                subjectType: attach_to_type,
+                subjectId: attach_to_id,
+                fileId: lookup.file.id,
+                fileName: lookup.file.name,
+              });
+            } catch {
+              // The report exists either way; reading back falls back to a name search.
+            }
+          }
+          const pdf = lookup.file
+            ? { file_id: lookup.file.id, file_name: lookup.file.name }
+            : { file_id: null, file_note: `Report created, but the PDF did not show up in the files of this ${attach_to_type} within a few seconds. Teamleader may still be generating it; teamleader_meeting_report_info with meeting_id finds it later.` };
+          return { content: [{ type: 'text', text: JSON.stringify({ ...result, ...pdf }, null, 2) }] };
+        }
+        case 'teamleader_meeting_report_info': {
+          const result = await meetingReports.meetingReportInfo(client, args, context.meetingReports);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 

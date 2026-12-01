@@ -50,6 +50,7 @@ describe('Meetings Tools', () => {
       'meetings.complete': {},
       'meetings.delete': {},
       'meetings.createReport': mockMeetings.createReport,
+      'files.list': { data: [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', name: 'Afspraakverslag 2026-12-04 10u00 Test.pdf', mime_type: 'application/pdf', folder: 'Afspraakverslagen', size: 1000, updated_at: new Date().toISOString(), subject: null, uploaded_by: null }] },
       'calls.delete': {},
       'notes.delete': {},
     }));
@@ -288,8 +289,10 @@ describe('Meetings Tools', () => {
       await callTool('teamleader_meeting_schedule', { ...base, customer_type: 'contact', customer_id: CONTACT_UUID });
       expect(lastBody('meetings.schedule').customer).toEqual({ type: 'contact', id: CONTACT_UUID });
 
-      await callTool('teamleader_meeting_create_report', { id: MEETING_UUID, attach_to_type: 'company', attach_to_id: COMPANY_UUID });
+      const created = await callTool('teamleader_meeting_create_report', { id: MEETING_UUID, attach_to_type: 'company', attach_to_id: COMPANY_UUID });
       expect(lastBody('meetings.createReport').attach_to).toEqual({ type: 'company', id: COMPANY_UUID });
+      expect(JSON.parse(created.content[0].text)).toMatchObject({ file_id: 'aaaaaaaa-0000-4000-8000-000000000001', file_name: 'Afspraakverslag 2026-12-04 10u00 Test.pdf' });
+      expect(lastBody('files.list').filter).toEqual({ subject: { type: 'company', id: COMPANY_UUID } });
 
       await callTool('teamleader_meeting_update', { id: MEETING_UUID, customer_id: null });
       expect(lastBody('meetings.update')).toEqual({ id: MEETING_UUID, customer: null });
