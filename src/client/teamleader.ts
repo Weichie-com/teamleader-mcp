@@ -69,6 +69,9 @@ export class TeamleaderApiError extends Error {
   }
 }
 
+/** files.download hands out presigned S3 URLs on this host. */
+const DOWNLOAD_STORAGE_HOSTS = ['teamleader.s3.eu-west-1.amazonaws.com'];
+
 export class TeamleaderClient {
   private config: TeamleaderConfig;
   private lastRateLimit?: RateLimitInfo;
@@ -183,6 +186,50 @@ export class TeamleaderClient {
    * Send raw bytes to a temporary upload location returned by files.upload.
    * Only Teamleader hosts are accepted so the bearer token never leaves Teamleader.
    */
+  /**
+   * Download a file from a files.download location (presigned, so no token is
+   * sent). Host allowlisted, redirects refused, body capped at maxBytes.
+   */
+  async downloadFromLocation(location: string, maxBytes: number): Promise<Uint8Array> {
+    const url = new URL(location);
+    const host = url.hostname.toLowerCase();
+    const allowed = host === 'teamleader.eu' || host.endsWith('.teamleader.eu') || DOWNLOAD_STORAGE_HOSTS.includes(host);
+    if (url.protocol !== 'https:' || url.port !== '' || !allowed) {
+      throw new Error(`Refusing to download from unexpected location host "${url.hostname}"`);
+    }
+    const fetchFn = this.config.fetch || fetch;
+    const response = await fetchFn(url.toString(), { method: 'GET', redirect: 'error' });
+    if (!response.ok) {
+      throw new TeamleaderApiError(`File download failed with HTTP ${response.status}`, response.status, []);
+    }
+    const declared = Number(response.headers.get('Content-Length'));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new Error(`File is ${declared} bytes; the maximum is ${maxBytes} bytes`);
+    }
+    if (!response.body) {
+      const buf = new Uint8Array(await response.arrayBuffer());
+      if (buf.length > maxBytes) throw new Error(`File is larger than ${maxBytes} bytes`);
+      return buf;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`File is larger than ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) { out.set(c, offset); offset += c.length; }
+    return out;
+  }
+
   async uploadToLocation(location: string, bytes: Uint8Array): Promise<void> {
     const url = new URL(location);
     if (url.protocol !== 'https:' || !(url.hostname === 'teamleader.eu' || url.hostname.endsWith('.teamleader.eu'))) {

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-12-01
+
+### Added
+
+- `teamleader_meeting_create_report` now looks up the PDF Teamleader generates
+  for the report (newest report PDF on the attached contact, company or deal,
+  short bounded retry) and returns its `file_id` and `file_name`. When the PDF
+  is not found the create still succeeds and the response says so.
+- The hosted server remembers report id to PDF file id per tenant (ids and file
+  name only, never the report text).
+- `teamleader_meeting_report_info` (read-only): reads a report back by report
+  id, by meeting id, or by subject plus date for older reports, and returns the
+  PDF text with its file id and name. PDF input is size capped (10 MB) and the
+  text output is capped at 50,000 characters.
+
+### Changed
+
+- The create report description says a report cannot be edited afterwards and
+  points to a note on the meeting for anything that must stay editable.
+
 ## [2.4.1] - 2026-12-01
 
 Version numbers follow the hosted app's public changelog from here on.

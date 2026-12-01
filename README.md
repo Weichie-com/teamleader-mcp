@@ -268,6 +268,7 @@ This server provides **136 tools** across all major Teamleader Focus features. T
 |------|-------------|
 | `teamleader_meetings_list` | List meetings (filter by employee, dates, milestone, group, term, recurrence) |
 | `teamleader_meeting_info` | Get meeting details, optionally with tracked time |
+| `teamleader_meeting_report_info` | Read a meeting report back (PDF text, file id and name) by report id, meeting id, or subject plus date |
 | `teamleader_meeting_schedule` | Schedule a meeting (at least one user attendee) |
 | `teamleader_meeting_update` | Update a meeting |
 | `teamleader_meeting_complete` | Mark a meeting as complete |

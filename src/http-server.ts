@@ -38,6 +38,7 @@ import {
 } from './auth/bearer.js';
 import { TokenRefresher, type TokenSubject } from './auth/token-refresh.js';
 import { createMysqlTokenStore } from './auth/token-store.js';
+import { createMysqlMeetingReportStore } from './tools/meeting-reports.js';
 import { createDisabledUuidRoute, isUuidRouteDisabled, DisabledUuidRoute } from './uuid-route-disabled.js';
 import { createCorsMiddleware, parseAllowedOrigins } from './cors.js';
 import { readerPool, type SqlAddon, type SqlAuditEntry } from './sql/sql-tool.js';
@@ -785,6 +786,7 @@ async function createApp(): Promise<express.Application> {
       const sqlAddon = await loadSqlAddon(tenant.id, null, null, null);
       const server = createServer(client, refreshCallback, {
         fileLinks: createMysqlFileLinkIssuer(pool, { tenantId: tenant.id, userId: null, credentialId: null }, APP_BASE_URL),
+        meetingReports: createMysqlMeetingReportStore(pool, tenant.id),
         sqlAddon,
         deprecationPhase,
         migrateUrl: MIGRATE_URL,
@@ -1201,6 +1203,7 @@ async function createApp(): Promise<express.Application> {
         scopes,
         toolAllowlist,
         // Bound to whose token this session uses, so the upload acts with the same rights.
+        meetingReports: createMysqlMeetingReportStore(pool, tenant.id),
         fileLinks: createMysqlFileLinkIssuer(
           pool,
           { tenantId: tenant.id, userId: subject.kind === 'user' ? subject.id : null, credentialId: tokenRow.credential_id },
