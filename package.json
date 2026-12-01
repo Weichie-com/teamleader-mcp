@@ -1,6 +1,6 @@
 {
   "name": "teamleader-mcp",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "description": "MCP server for Teamleader Focus API - Calendar, Contacts, and more",
   "type": "module",
   "main": "dist/index.js",

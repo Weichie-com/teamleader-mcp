@@ -46,6 +46,10 @@ export interface MeetingReportFileRow {
 export interface MeetingReportStore {
   save(row: MeetingReportFileRow): Promise<void>;
   find(reportId: string): Promise<MeetingReportFileRow | null>;
+  /** Most recently stored report of a meeting. */
+  findLatestForMeeting(meetingId: string): Promise<MeetingReportFileRow | null>;
+  /** Points every row that holds oldFileId at the new PDF, then stores the new report. */
+  replaceFile(oldFileId: string, row: MeetingReportFileRow): Promise<void>;
 }
 
 export function isReportPdf(file: Pick<FileSummary, 'name' | 'mime_type' | 'folder'>): boolean {
@@ -71,6 +75,8 @@ async function listReportPdfs(
 
 export interface LookupOptions {
   delaysMs?: number[];
+  /** File ids that can never be the new PDF (the PDF an update replaces). */
+  excludeIds?: string[];
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -93,7 +99,8 @@ export async function findNewReportPdf(
     attempts++;
     try {
       const files = await listReportPdfs(client, subject);
-      const hit = files.find((f) => Date.parse(f.updated_at) >= threshold);
+      const excluded = new Set(options.excludeIds ?? []);
+      const hit = files.find((f) => !excluded.has(f.id) && Date.parse(f.updated_at) >= threshold);
       if (hit) return { file: { id: hit.id, name: hit.name, updated_at: hit.updated_at }, attempts };
     } catch {
       // A failing lookup must never turn a successful create into an error.
@@ -217,14 +224,7 @@ export async function meetingReportInfo(
     [file, ...others] = matches;
   }
 
-  // files.info proves this connection may see the file before we fetch it.
-  const info = (await client.request<FileSummary>('files.info', { id: file!.id })).data;
-  if (info.size > MEETING_REPORT_MAX_BYTES) {
-    throw new Error(`The report PDF is ${info.size} bytes; the maximum is ${MEETING_REPORT_MAX_BYTES} bytes`);
-  }
-  const link = (await client.request<{ location: string }>('files.download', { id: file!.id })).data;
-  const bytes = await client.downloadFromLocation(link.location, MEETING_REPORT_MAX_BYTES);
-  const pdf = await extractPdfText(bytes);
+  const { info, pdf } = await readReportPdf(client, file!.id);
 
   return {
     found: true,
@@ -236,6 +236,161 @@ export async function meetingReportInfo(
     truncated: pdf.truncated,
     text: pdf.text,
     ...(others.length ? { other_matches: others.map((o) => ({ file_id: o.id, file_name: o.name })) } : {}),
+  };
+}
+
+/** Downloads a report PDF and extracts its text. files.info first proves this connection may see the file. */
+export async function readReportPdf(client: TeamleaderClient, fileId: string): Promise<{ info: FileSummary; bytes: number; pdf: PdfTextResult }> {
+  const info = (await client.request<FileSummary>('files.info', { id: fileId })).data;
+  if (info.size > MEETING_REPORT_MAX_BYTES) {
+    throw new Error(`The report PDF is ${info.size} bytes; the maximum is ${MEETING_REPORT_MAX_BYTES} bytes`);
+  }
+  const link = (await client.request<{ location: string }>('files.download', { id: fileId })).data;
+  const bytes = await client.downloadFromLocation(link.location, MEETING_REPORT_MAX_BYTES);
+  if (bytes.length === 0) throw new Error('The report PDF is empty (0 bytes)');
+  const pdf = await extractPdfText(bytes);
+  return { info, bytes: bytes.length, pdf };
+}
+
+// ============================================================================
+// UPDATE: Teamleader cannot edit a report, so create a new one, then delete the old PDF
+// ============================================================================
+
+export const MeetingReportUpdateSchema = z
+  .object({
+    id: z.string().uuid(),
+    attach_to: z.object({ type: z.enum(['contact', 'company', 'deal']), id: z.string().uuid() }),
+    summary: z.string().optional(),
+    custom_fields: z.array(z.object({ id: z.string().uuid(), value: z.unknown() })).optional(),
+    previous_report_id: z.string().uuid().optional(),
+    previous_file_id: z.string().uuid().optional(),
+  })
+  .strict();
+
+export type MeetingReportUpdateInput = z.infer<typeof MeetingReportUpdateSchema>;
+
+export interface MeetingReportUpdateDeps {
+  createReport: (input: { id: string; attach_to: { type: ReportSubjectType; id: string }; summary?: string; custom_fields?: Array<{ id: string; value?: unknown }> }) => Promise<{ data?: { id?: string } }>;
+  store?: MeetingReportStore;
+  lookup?: LookupOptions;
+}
+
+export interface MeetingReportUpdateResult {
+  report_id: string | null;
+  file_id: string | null;
+  file_name: string | null;
+  new_pdf_bytes: number | null;
+  previous_file_id: string;
+  previous_file_deleted: boolean;
+  warnings: string[];
+}
+
+/**
+ * Order is the whole point: resolve and check the old PDF, create the new report,
+ * prove the new PDF exists and has content, and only then delete the old PDF.
+ * Any failure before the delete leaves the old PDF in place.
+ */
+export async function updateMeetingReport(
+  client: TeamleaderClient,
+  rawInput: unknown,
+  deps: MeetingReportUpdateDeps,
+): Promise<MeetingReportUpdateResult> {
+  const input = MeetingReportUpdateSchema.parse(rawInput);
+  const subject = input.attach_to;
+  const store = deps.store;
+
+  // 1. Which PDF does this update replace?
+  let previousFileId = input.previous_file_id ?? null;
+  if (!previousFileId && input.previous_report_id) {
+    const row = store ? await store.find(input.previous_report_id) : null;
+    if (!row) throw new Error('No PDF is known for previous_report_id. Pass previous_file_id (find it with teamleader_meeting_report_info). Nothing was created or deleted.');
+    previousFileId = row.fileId;
+  }
+  if (!previousFileId) {
+    const row = store ? await store.findLatestForMeeting(input.id) : null;
+    if (!row) throw new Error('No earlier report PDF is known for this meeting. Pass previous_file_id (find it with teamleader_meeting_report_info), or use teamleader_meeting_create_report for a first report. Nothing was created or deleted.');
+    previousFileId = row.fileId;
+  }
+
+  // 2. Never delete anything that is not a report PDF on this same record.
+  const previous = (await client.request<FileSummary>('files.info', { id: previousFileId })).data;
+  if (!isReportPdf(previous)) {
+    throw new Error(`File ${previousFileId} is not a meeting report PDF. Nothing was created or deleted.`);
+  }
+  if (!previous.subject || previous.subject.type !== subject.type || previous.subject.id !== subject.id) {
+    throw new Error(`File ${previousFileId} is not attached to this ${subject.type}. Nothing was created or deleted.`);
+  }
+
+  // 3. Create the new report. If this throws, nothing has been deleted.
+  const startedAt = new Date();
+  const created = await deps.createReport({
+    id: input.id,
+    attach_to: subject,
+    ...(input.summary !== undefined ? { summary: input.summary } : {}),
+    ...(input.custom_fields ? { custom_fields: input.custom_fields } : {}),
+  });
+  const reportId = created.data?.id ?? null;
+  const base = { report_id: reportId, previous_file_id: previousFileId };
+
+  // 4. Find the new PDF (not the old one) and prove it has readable content.
+  const lookup = await findNewReportPdf(client, subject, startedAt, { ...deps.lookup, excludeIds: [previousFileId] });
+  if (!lookup.file) {
+    return { ...base, file_id: null, file_name: null, new_pdf_bytes: null, previous_file_deleted: false, warnings: ['The new report was created, but its PDF did not show up within a few seconds. The previous PDF was NOT deleted, so the record now has both. Check with teamleader_meeting_report_info and delete the old PDF with teamleader_file_delete once the new one is there.'] };
+  }
+  let newBytes: number;
+  try {
+    newBytes = (await readReportPdf(client, lookup.file.id)).bytes;
+  } catch (e) {
+    return { ...base, file_id: lookup.file.id, file_name: lookup.file.name, new_pdf_bytes: null, previous_file_deleted: false, warnings: [`The new report PDF could not be read (${(e as Error).message}). The previous PDF was NOT deleted.`] };
+  }
+
+  // 5. Only now delete the old PDF.
+  const warnings: string[] = [];
+  let deleted = false;
+  try {
+    await client.request('files.delete', { id: previousFileId });
+    deleted = true;
+  } catch (e) {
+    warnings.push(`The new report is in place, but deleting the previous PDF failed (${(e as Error).message}). Both PDFs are on the record now.`);
+  }
+
+  // 6. Teamleader names every report of a meeting the same; check the new PDF survived the delete.
+  if (deleted) {
+    try {
+      newBytes = (await readReportPdf(client, lookup.file.id)).bytes;
+    } catch (e) {
+      warnings.push(`After deleting the previous PDF, the new PDF can no longer be read (${(e as Error).message}). Tell the user: the report content may be lost and must be checked in Teamleader.`);
+    }
+  }
+
+  // 7. The new PDF replaces the old one in the mapping.
+  if (store && reportId) {
+    try {
+      await store.replaceFile(previousFileId, {
+        reportId,
+        meetingId: input.id,
+        subjectType: subject.type,
+        subjectId: subject.id,
+        fileId: lookup.file.id,
+        fileName: lookup.file.name,
+      });
+    } catch {
+      // Reading back falls back to a name search.
+    }
+  }
+
+  return { ...base, file_id: lookup.file.id, file_name: lookup.file.name, new_pdf_bytes: newBytes, previous_file_deleted: deleted, warnings };
+}
+
+function toRow(r: Record<string, string> | undefined): MeetingReportFileRow | null {
+  if (!r) return null;
+  return {
+    reportId: r.report_id,
+    meetingId: r.meeting_id,
+    subjectType: r.subject_type as ReportSubjectType,
+    subjectId: r.subject_id,
+    fileId: r.file_id,
+    fileName: r.file_name,
   };
 }
 
@@ -257,16 +412,25 @@ export function createMysqlMeetingReportStore(pool: Pool, tenantId: string): Mee
            FROM meeting_report_files WHERE tenant_id = ? AND report_id = ? LIMIT 1`,
         [tenantId, reportId]
       );
-      const r = (rows as Array<Record<string, string>>)[0];
-      if (!r) return null;
-      return {
-        reportId: r.report_id,
-        meetingId: r.meeting_id,
-        subjectType: r.subject_type as ReportSubjectType,
-        subjectId: r.subject_id,
-        fileId: r.file_id,
-        fileName: r.file_name,
-      };
+      return toRow((rows as Array<Record<string, string>>)[0]);
+    },
+    async findLatestForMeeting(meetingId) {
+      const [rows] = await pool.execute(
+        `SELECT report_id, meeting_id, subject_type, subject_id, file_id, file_name
+           FROM meeting_report_files WHERE tenant_id = ? AND meeting_id = ?
+           ORDER BY updated_at DESC, id DESC LIMIT 1`,
+        [tenantId, meetingId]
+      );
+      return toRow((rows as Array<Record<string, string>>)[0]);
+    },
+    async replaceFile(oldFileId, row) {
+      const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      await pool.execute(
+        `UPDATE meeting_report_files SET file_id = ?, file_name = ?, updated_at = ?
+          WHERE tenant_id = ? AND file_id = ?`,
+        [row.fileId, row.fileName, now, tenantId, oldFileId]
+      );
+      await this.save(row);
     },
   };
 }

@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.3] - 2026-12-01
+
+### Added
+
+- `teamleader_meeting_report_update`: corrects a meeting report. Teamleader
+  cannot edit a report, so it creates a new report on the same meeting, checks
+  that the new PDF exists and is readable, and only then deletes the previous
+  report PDF. The previous PDF must be a report PDF on the same record. A
+  "file added" line stays in the customer's activity timeline for every
+  update. Marked destructive; scope group `files` write.
+- The hosted server points the stored report mapping at the new PDF.
+
+### Changed
+
+- `teamleader_meeting_create_report` points to `teamleader_meeting_report_update`
+  for corrections.
+- `teamleader_meeting_report_info` says clearly when a report PDF is empty
+  (0 bytes) instead of "not a PDF".
+
 ## [2.4.2] - 2026-12-01
 
 ### Added

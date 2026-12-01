@@ -136,6 +136,8 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_meeting_delete: { group: 'time', mode: 'write' },
   teamleader_meeting_create_report: { group: 'time', mode: 'write' },
   teamleader_meeting_report_info: { group: 'time', mode: 'read' },
+  // Deletes a file, so it needs files write, not only time write
+  teamleader_meeting_report_update: { group: 'files', mode: 'write' },
 
   // Projects v2
   teamleader_projects_list: { group: 'projects', mode: 'read' },

@@ -8,6 +8,7 @@ import {
   searchReportPdfs,
   extractPdfText,
   meetingReportInfo,
+  updateMeetingReport,
   MEETING_REPORT_MAX_BYTES,
   type MeetingReportStore,
   type MeetingReportFileRow,
@@ -73,6 +74,11 @@ function memoryStore(rows: MeetingReportFileRow[] = []): MeetingReportStore & { 
     rows,
     async save(row) { rows.push(row); },
     async find(id) { return rows.find((r) => r.reportId === id) ?? null; },
+    async findLatestForMeeting(id) { return [...rows].reverse().find((r) => r.meetingId === id) ?? null; },
+    async replaceFile(oldFileId, row) {
+      for (const r of rows) if (r.fileId === oldFileId) { r.fileId = row.fileId; r.fileName = row.fileName; }
+      rows.push(row);
+    },
   };
 }
 
@@ -276,4 +282,103 @@ describe('server wiring', () => {
     expect(body.file_note).toMatch(/did not show up/);
     expect(calls.filter((c) => c.endpoint === 'files.list')).toHaveLength(4);
   }, 15000);
+});
+
+describe('updateMeetingReport', () => {
+  const OLD = FILE_A;
+  const NEW = FILE_B;
+  const NEW_REPORT = '7b90502e-09eb-4281-ad64-77a383221f29';
+  const oldInfo = () => ({ data: file(OLD, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', '2026-12-01T18:33:52+00:00', { subject: { type: 'company', id: COMPANY } }) });
+  const input = { id: MEETING, attach_to: { type: 'company', id: COMPANY }, summary: 'corrected', previous_file_id: OLD };
+
+  function setup(opts: { createFails?: boolean; newPdfMissing?: boolean; deleteFails?: boolean; pdf?: Uint8Array; oldInfo?: () => unknown } = {}) {
+    const order: string[] = [];
+    let created = false;
+    const { client, calls } = fakeClient({
+      'files.info': (b) => (b.id === OLD ? (opts.oldInfo ?? oldInfo)() : { data: file(NEW, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', new Date().toISOString(), { subject: { type: 'company', id: COMPANY } }) }),
+      'files.list': () => ({ data: [
+        ...(created && !opts.newPdfMissing ? [file(NEW, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', new Date().toISOString())] : []),
+        file(OLD, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', new Date().toISOString()),
+      ] }),
+      'files.download': () => ({ data: { location: LOCATION, expires: '' } }),
+      'files.delete': () => { order.push('delete'); return opts.deleteFails ? new Response(JSON.stringify({ errors: [{ title: 'boom' }] }), { status: 500 }) : new Response(null, { status: 204 }); },
+    }, opts.pdf);
+    const createReport = vi.fn(async () => {
+      order.push('create');
+      if (opts.createFails) throw new Error('create failed');
+      created = true;
+      return { data: { type: 'meetingReport', id: NEW_REPORT } };
+    });
+    const store = memoryStore([{ reportId: REPORT, meetingId: MEETING, subjectType: 'company', subjectId: COMPANY, fileId: OLD, fileName: 'old.pdf' }]);
+    return { client, calls, order, createReport, store };
+  }
+
+  it('creates the new report first and deletes the old PDF only afterwards', async () => {
+    const { client, order, createReport, store } = setup();
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(order).toEqual(['create', 'delete']);
+    expect(res).toMatchObject({ report_id: NEW_REPORT, file_id: NEW, previous_file_id: OLD, previous_file_deleted: true, warnings: [] });
+    expect(res.new_pdf_bytes).toBeGreaterThan(0);
+  });
+
+  it('never deletes when the create fails', async () => {
+    const { client, calls, createReport, store } = setup({ createFails: true });
+    await expect(updateMeetingReport(client, input, { createReport, store, lookup: noSleep })).rejects.toThrow('create failed');
+    expect(calls.some((c) => c.endpoint === 'files.delete')).toBe(false);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it('keeps the old PDF when the new PDF does not show up', async () => {
+    const { client, calls, createReport, store } = setup({ newPdfMissing: true });
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: { ...noSleep, delaysMs: [0, 0] } });
+    expect(res.previous_file_deleted).toBe(false);
+    expect(res.file_id).toBeNull();
+    expect(calls.some((c) => c.endpoint === 'files.delete')).toBe(false);
+  });
+
+  it('keeps the old PDF when the new PDF is empty', async () => {
+    const { client, calls, createReport, store } = setup({ pdf: new Uint8Array(0) });
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(res.previous_file_deleted).toBe(false);
+    expect(res.warnings[0]).toContain('0 bytes');
+    expect(calls.some((c) => c.endpoint === 'files.delete')).toBe(false);
+  });
+
+  it('points the mapping at the new PDF', async () => {
+    const { client, createReport, store } = setup();
+    await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(store.rows.every((r) => r.fileId === NEW)).toBe(true);
+    expect(store.rows.find((r) => r.reportId === NEW_REPORT)).toMatchObject({ meetingId: MEETING, fileId: NEW });
+  });
+
+  it('finds the previous PDF from the stored mapping of the meeting', async () => {
+    const { client, order, createReport, store } = setup();
+    const { previous_file_id: _omit, ...noFile } = input;
+    const res = await updateMeetingReport(client, noFile, { createReport, store, lookup: noSleep });
+    expect(res.previous_file_id).toBe(OLD);
+    expect(order).toEqual(['create', 'delete']);
+  });
+
+  it('refuses before creating when no previous PDF is known', async () => {
+    const { client, createReport } = setup();
+    const { previous_file_id: _omit, ...noFile } = input;
+    await expect(updateMeetingReport(client, noFile, { createReport, store: memoryStore(), lookup: noSleep })).rejects.toThrow('Nothing was created or deleted');
+    expect(createReport).not.toHaveBeenCalled();
+  });
+
+  it('refuses to replace a file that is not a report PDF on the same record', async () => {
+    const other = setup({ oldInfo: () => ({ data: file(OLD, 'invoice.pdf', '', { folder: 'Facturen', subject: { type: 'company', id: COMPANY } }) }) });
+    await expect(updateMeetingReport(other.client, input, { createReport: other.createReport, store: other.store, lookup: noSleep })).rejects.toThrow('not a meeting report PDF');
+    const elsewhere = setup({ oldInfo: () => ({ data: file(OLD, 'Afspraakverslag x.pdf', '', { subject: { type: 'company', id: '33333333-3333-4333-8333-333333333333' } }) }) });
+    await expect(updateMeetingReport(elsewhere.client, input, { createReport: elsewhere.createReport, store: elsewhere.store, lookup: noSleep })).rejects.toThrow('not attached to this company');
+    expect(other.createReport).not.toHaveBeenCalled();
+    expect(elsewhere.createReport).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed delete without losing the new report', async () => {
+    const { client, createReport, store } = setup({ deleteFails: true });
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(res).toMatchObject({ file_id: NEW, previous_file_deleted: false });
+    expect(res.warnings[0]).toContain('deleting the previous PDF failed');
+  });
 });
