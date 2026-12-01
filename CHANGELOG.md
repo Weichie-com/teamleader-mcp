@@ -5,7 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - Unreleased (proposal)
+## [2.4.1] - 2026-12-01
+
+Version numbers follow the hosted app's public changelog from here on.
+
+### Changed
+
+- Notes `subject_type` (`teamleader_notes_list`, `teamleader_note_create`)
+  now follows the spec: company, contact, creditNote, deal,
+  incomingCreditNote, incomingInvoice, invoice, meeting, nextgenProject,
+  product, project, quotation, receipt, subscription.
+- `teamleader_notes_list` says meeting reports are not notes and points to
+  `teamleader_files_list` / `teamleader_file_download` for the report PDF.
+
+### Removed
+
+- `milestone` and `ticket` as notes subject types. Teamleader rejects both
+  with a 400 validation error (checked live on 2026-12-01), so no working
+  call is lost.
+
+### Fixed
+
+- `teamleader_meeting_update` sent an empty `description` as `""`, which
+  Teamleader rejects with a 400 ("description must be a non-empty string or
+  must be null"). An empty or whitespace-only string for `description`,
+  `customer_id`, `project_id`, `group_id`, `milestone_id` or `deal_id` now
+  clears the field (sent as null).
+- `teamleader_meeting_schedule` leaves out empty optional fields
+  (`description`, customer, `project_id`, `group_id`, `milestone_id`,
+  `deal_id`, `work_order_id`) instead of sending `""`.
+
+## [2.4.0] - 2026-12-01
 
 Checked against `@teamleader/focus-api-specification` 1.251.0 (2026-11-30).
 
@@ -25,16 +55,6 @@ Checked against `@teamleader/focus-api-specification` 1.251.0 (2026-11-30).
 ### Changed
 
 - `teamleader_call_complete` no longer says calls cannot be deleted.
-- Notes `subject_type` (`teamleader_notes_list`, `teamleader_note_create`)
-  now follows the spec: company, contact, creditNote, deal,
-  incomingCreditNote, incomingInvoice, invoice, meeting, nextgenProject,
-  product, project, quotation, receipt, subscription.
-
-### Removed
-
-- `milestone` and `ticket` as notes subject types. Teamleader rejects both
-  with a 400 validation error (checked live on 2026-12-01), so no working
-  call is lost.
 
 ### Notes
 

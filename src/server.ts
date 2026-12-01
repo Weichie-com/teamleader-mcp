@@ -1891,7 +1891,7 @@ export const TOOLS = [
   {
     name: 'teamleader_meeting_update',
     description:
-      'Update a meeting. All fields are optional except id. When attendees are given, the list replaces the current one and must contain at least one user. Pass null for description, customer, project_id, group_id, milestone_id or deal_id to clear it.',
+      'Update a meeting. All fields are optional except id. When attendees are given, the list replaces the current one and must contain at least one user. Pass null (or an empty string) for description, customer_id, project_id, group_id, milestone_id or deal_id to clear it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3507,10 +3507,12 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_meeting_schedule': {
-          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingScheduleInput, 'customer'> & {
-            customer_type?: 'contact' | 'company';
+          const { customer_type: rawType, customer_id: rawId, ...rest } = args as Omit<meetings.MeetingScheduleInput, 'customer'> & {
+            customer_type?: 'contact' | 'company' | '';
             customer_id?: string;
           };
+          const customer_type = rawType?.trim() ? rawType : undefined;
+          const customer_id = rawId?.trim() ? rawId : undefined;
           if (!!customer_type !== !!customer_id) {
             throw new Error('customer_type and customer_id must be given together');
           }
@@ -3522,10 +3524,13 @@ export function createServer(
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_meeting_update': {
-          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingUpdateInput, 'customer'> & {
-            customer_type?: 'contact' | 'company';
+          const { customer_type: rawType, customer_id: rawId, ...rest } = args as Omit<meetings.MeetingUpdateInput, 'customer'> & {
+            customer_type?: 'contact' | 'company' | '';
             customer_id?: string | null;
           };
+          const customer_type = rawType?.trim() ? rawType : undefined;
+          // A blank customer_id means "no customer", like null.
+          const customer_id = typeof rawId === 'string' && rawId.trim() === '' ? null : rawId;
           const input: meetings.MeetingUpdateInput = { ...rest };
           if (customer_id === null) {
             input.customer = null;
