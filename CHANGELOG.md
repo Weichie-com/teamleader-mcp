@@ -25,6 +25,16 @@ Checked against `@teamleader/focus-api-specification` 1.251.0 (2026-11-30).
 ### Changed
 
 - `teamleader_call_complete` no longer says calls cannot be deleted.
+- Notes `subject_type` (`teamleader_notes_list`, `teamleader_note_create`)
+  now follows the spec: company, contact, creditNote, deal,
+  incomingCreditNote, incomingInvoice, invoice, meeting, nextgenProject,
+  product, project, quotation, receipt, subscription.
+
+### Removed
+
+- `milestone` and `ticket` as notes subject types. Teamleader rejects both
+  with a 400 validation error (checked live on 2026-12-01), so no working
+  call is lost.
 
 ### Notes
 

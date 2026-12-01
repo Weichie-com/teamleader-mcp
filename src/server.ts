@@ -1551,11 +1551,11 @@ export const TOOLS = [
   // ============================================================================
   {
     name: 'teamleader_notes_list',
-    description: 'List internal notes attached to a contact, company, deal, project, milestone, or ticket.',
+    description: 'List internal notes attached to a company, contact, deal, project, meeting, invoice, quotation or another supported subject. Meeting reports are not notes: Teamleader stores them as a PDF file on the customer the report was attached to, so read them with teamleader_files_list and teamleader_file_download.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_type: { type: 'string', enum: [...notes.NOTE_SUBJECT_TYPES], description: 'Subject type (required)' },
         subject_id: { type: 'string', description: 'Subject UUID (required)' },
         page_size: { type: 'number', description: 'Results per page (default: 20)' },
         page_number: { type: 'number', description: 'Page number (default: 1)' },
@@ -1565,11 +1565,11 @@ export const TOOLS = [
   },
   {
     name: 'teamleader_note_create',
-    description: 'Create an internal note on a contact, company, deal, project, milestone, or ticket.',
+    description: 'Create an internal note on a company, contact, deal, project, meeting, invoice, quotation or another supported subject.',
     inputSchema: {
       type: 'object',
       properties: {
-        subject_type: { type: 'string', enum: ['contact', 'company', 'deal', 'project', 'milestone', 'ticket'], description: 'Subject type (required)' },
+        subject_type: { type: 'string', enum: [...notes.NOTE_SUBJECT_TYPES], description: 'Subject type (required)' },
         subject_id: { type: 'string', description: 'Subject UUID (required)' },
         content: { type: 'string', description: 'Note text content (required)' },
         reminder_at: { type: 'string', description: 'Reminder datetime (optional)' },
@@ -3284,7 +3284,7 @@ export function createServer(
             page_size?: number;
             page_number?: number;
           };
-          const filter = { subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id } };
+          const filter = { subject: { type: subject_type as notes.NoteSubjectType, id: subject_id } };
           const page = (page_size || page_number) ? { size: page_size || 20, number: page_number || 1 } : undefined;
           const result = await notes.listNotes(client, filter, page);
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
@@ -3297,7 +3297,7 @@ export function createServer(
             reminder_at?: string;
           };
           const input = {
-            subject: { type: subject_type as 'contact' | 'company' | 'deal' | 'project' | 'milestone' | 'ticket', id: subject_id },
+            subject: { type: subject_type as notes.NoteSubjectType, id: subject_id },
             content,
             reminder_at,
           };
