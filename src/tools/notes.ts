@@ -131,3 +131,11 @@ export async function updateNote(
   await client.request('notes.update', body);
 }
 
+
+/**
+ * Delete a note.
+ */
+export async function deleteNote(client: TeamleaderClient, id: string): Promise<void> {
+  z.string().uuid().parse(id, { path: ['id'] });
+  await client.request('notes.delete', { id });
+}

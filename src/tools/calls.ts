@@ -7,8 +7,9 @@
  * - POST calls.add       - Schedule/add a new call
  * - POST calls.update    - Update an existing call
  * - POST calls.complete  - Mark a call complete (with optional outcome)
+ * - POST calls.delete    - Delete a call (added to the spec after 1.230.0)
  *
- * Note: Teamleader does NOT expose calls.delete or filtering by deal subject.
+ * Note: Teamleader does NOT expose filtering by deal subject.
  * Deals are linked via the top-level `deal_id` field on add/update, and
  * appear as a `deal` object in list/info responses.
  */
@@ -162,7 +163,6 @@ export async function updateCall(
 
 /**
  * Mark a call as complete (with optional outcome).
- * Note: Teamleader does NOT support hard-deleting calls via API.
  */
 export async function completeCall(
   client: TeamleaderClient,
@@ -170,4 +170,12 @@ export async function completeCall(
 ): Promise<void> {
   const validated = CallCompleteSchema.parse(input);
   await client.request('calls.complete', validated);
+}
+
+/**
+ * Delete a call.
+ */
+export async function deleteCall(client: TeamleaderClient, id: string): Promise<void> {
+  z.string().uuid().parse(id, { path: ['id'] });
+  await client.request('calls.delete', { id });
 }

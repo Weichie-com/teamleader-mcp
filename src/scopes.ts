@@ -127,6 +127,15 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_timer_resume: { group: 'time', mode: 'write' },
   teamleader_timer_update: { group: 'time', mode: 'write' },
 
+  // Meetings: customer meetings in the agenda, same group as calendar events
+  teamleader_meetings_list: { group: 'time', mode: 'read' },
+  teamleader_meeting_info: { group: 'time', mode: 'read' },
+  teamleader_meeting_schedule: { group: 'time', mode: 'write' },
+  teamleader_meeting_update: { group: 'time', mode: 'write' },
+  teamleader_meeting_complete: { group: 'time', mode: 'write' },
+  teamleader_meeting_delete: { group: 'time', mode: 'write' },
+  teamleader_meeting_create_report: { group: 'time', mode: 'write' },
+
   // Projects v2
   teamleader_projects_list: { group: 'projects', mode: 'read' },
   teamleader_project_info: { group: 'projects', mode: 'read' },
@@ -152,11 +161,13 @@ export const TOOL_SCOPES: Record<string, ToolTag> = {
   teamleader_notes_list: { group: 'notes_calls', mode: 'read' },
   teamleader_note_create: { group: 'notes_calls', mode: 'write' },
   teamleader_note_update: { group: 'notes_calls', mode: 'write' },
+  teamleader_note_delete: { group: 'notes_calls', mode: 'write' },
   teamleader_calls_list: { group: 'notes_calls', mode: 'read' },
   teamleader_call_info: { group: 'notes_calls', mode: 'read' },
   teamleader_call_create: { group: 'notes_calls', mode: 'write' },
   teamleader_call_update: { group: 'notes_calls', mode: 'write' },
   teamleader_call_complete: { group: 'notes_calls', mode: 'write' },
+  teamleader_call_delete: { group: 'notes_calls', mode: 'write' },
   teamleader_emails_list: { group: 'notes_calls', mode: 'read' },
   teamleader_email_track: { group: 'notes_calls', mode: 'write' },
 

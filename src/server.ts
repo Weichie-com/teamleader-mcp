@@ -48,6 +48,7 @@ import * as files from './tools/files.js';
 import * as lookups from './tools/lookups.js';
 import * as planning from './tools/planning.js';
 import * as cloudPlatforms from './tools/cloud-platforms.js';
+import * as meetings from './tools/meetings.js';
 import { formatZodError } from './tools/validators.js';
 import { normalizeListArgs } from './tools/filter-alias.js';
 import { isListTool, paginationClient, compactToolResult, compactList, FULL_PROPERTY } from './tools/list-output.js';
@@ -1590,6 +1591,18 @@ export const TOOLS = [
     },
   },
 
+  {
+    name: 'teamleader_note_delete',
+    description: 'Permanently delete a note.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Note UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
   // ============================================================================
   // FILES TOOLS
   // ============================================================================
@@ -1789,7 +1802,7 @@ export const TOOLS = [
   {
     name: 'teamleader_call_complete',
     description:
-      'Mark a call as complete, optionally with an outcome. Teamleader does NOT support hard-deleting calls via API — completion is the closest equivalent.',
+      'Mark a call as complete, optionally with an outcome. To remove a call altogether, use teamleader_call_delete.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1798,6 +1811,144 @@ export const TOOLS = [
         outcome_summary: { type: 'string', description: 'Free-text summary of the outcome' },
       },
       required: ['id'],
+    },
+  },
+
+  {
+    name: 'teamleader_call_delete',
+    description: 'Permanently delete a call. Use teamleader_call_complete instead when the call took place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Call UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+
+  // ============================================================================
+  // MEETINGS TOOLS
+  // ============================================================================
+  {
+    name: 'teamleader_meetings_list',
+    description:
+      'List meetings (customer meetings with attendees, a project or milestone link and a report). Not the same as calendar events: use teamleader_events_list for the plain agenda. Filter by ids, employee, date range, milestone, nextgen project group, search term or recurrence. Sorted by scheduled_at.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Meeting UUIDs' },
+        employee_id: { type: 'string', description: 'User UUID: only meetings this user attends' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD: meetings from this date' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD: meetings until this date' },
+        milestone_id: { type: 'string', description: 'Milestone UUID (legacy projects). Cannot be combined with group_id' },
+        group_id: { type: 'string', description: 'Nextgen project group UUID. Cannot be combined with milestone_id' },
+        term: { type: 'string', description: 'Search term' },
+        recurrence_id: { type: 'string', description: 'Recurrence UUID: all occurrences of a recurring meeting' },
+        sort_order: { type: 'string', enum: ['asc', 'desc'], description: 'Sort on scheduled_at (default: asc)' },
+        include_tracked_time: { type: 'boolean', description: 'Include tracked_time per meeting' },
+        page_size: { type: 'number', description: 'Results per page (default: 20)' },
+        page_number: { type: 'number', description: 'Page number (default: 1)' },
+      },
+    },
+  },
+  {
+    name: 'teamleader_meeting_info',
+    description: 'Get detailed information about a specific meeting.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+        include_tracked_time: { type: 'boolean', description: 'Include tracked_time' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_meeting_schedule',
+    description:
+      'Schedule a new meeting in Teamleader. At least one attendee must be a user. Link it to a customer (contact or company), and optionally to a deal, a project (with an optional group inside that project) or a legacy milestone. project_id and milestone_id are mutually exclusive.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Meeting title (required)' },
+        starts_at: { type: 'string', description: 'Start datetime, ISO 8601, e.g. 2026-12-04T10:00:00+01:00 (required)' },
+        ends_at: { type: 'string', description: 'End datetime, ISO 8601 (required)' },
+        attendees: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['user', 'contact'] }, id: { type: 'string', description: 'User or contact UUID' } }, required: ['type', 'id'] }, description: 'Attendees (required). At least one must be a user' },
+        description: { type: 'string', description: 'Meeting description (optional)' },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type (optional, with customer_id)' },
+        customer_id: { type: 'string', description: 'Customer UUID (optional, with customer_type)' },
+        location: { type: 'object', properties: { type: { type: 'string', description: 'Location type, e.g. contact or company when the meeting takes place at a customer address' }, id: { type: 'string', description: 'Contact or company UUID (requires address)' }, address: { type: 'object', properties: { line_1: { type: ['string', 'null'] }, postal_code: { type: ['string', 'null'] }, city: { type: ['string', 'null'] }, country: { type: 'string', description: 'Country code, e.g. BE' }, area_level_two_id: { type: 'string' } }, required: ['line_1', 'postal_code', 'city', 'country'] } }, required: ['type'], description: 'Where the meeting takes place (optional)' },
+        project_id: { type: 'string', description: 'Project UUID (optional). Mutually exclusive with milestone_id' },
+        group_id: { type: 'string', description: 'Group UUID inside project_id (optional). Requires project_id' },
+        milestone_id: { type: 'string', description: 'Legacy milestone UUID (optional). Mutually exclusive with project_id' },
+        deal_id: { type: 'string', description: 'Deal UUID (optional)' },
+        work_order_id: { type: 'string', description: 'Work order UUID (optional)' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field definition UUID' }, value: { description: 'Value: string, number, boolean, array of option ids, or { type, id } for a related object' } }, required: ['id', 'value'] }, description: 'Custom field values (optional)' },
+      },
+      required: ['title', 'starts_at', 'ends_at', 'attendees'],
+    },
+  },
+  {
+    name: 'teamleader_meeting_update',
+    description:
+      'Update a meeting. All fields are optional except id. When attendees are given, the list replaces the current one and must contain at least one user. Pass null for description, customer, project_id, group_id, milestone_id or deal_id to clear it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+        title: { type: 'string' },
+        starts_at: { type: 'string', description: 'ISO 8601 datetime' },
+        ends_at: { type: 'string', description: 'ISO 8601 datetime' },
+        description: { type: ['string', 'null'] },
+        attendees: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: ['user', 'contact'] }, id: { type: 'string', description: 'User or contact UUID' } }, required: ['type', 'id'] } },
+        customer_type: { type: 'string', enum: ['contact', 'company'], description: 'Customer type (with customer_id)' },
+        customer_id: { type: ['string', 'null'], description: 'Customer UUID, or null to remove the customer' },
+        location: { type: 'object', properties: { type: { type: 'string', description: 'Location type, e.g. contact or company when the meeting takes place at a customer address' }, id: { type: 'string', description: 'Contact or company UUID (requires address)' }, address: { type: 'object', properties: { line_1: { type: ['string', 'null'] }, postal_code: { type: ['string', 'null'] }, city: { type: ['string', 'null'] }, country: { type: 'string', description: 'Country code, e.g. BE' }, area_level_two_id: { type: 'string' } }, required: ['line_1', 'postal_code', 'city', 'country'] } }, required: ['type'], description: 'Where the meeting takes place (optional)' },
+        project_id: { type: ['string', 'null'], description: 'Project UUID, or null. Mutually exclusive with milestone_id' },
+        group_id: { type: ['string', 'null'], description: 'Group UUID inside project_id, or null. Requires project_id' },
+        milestone_id: { type: ['string', 'null'], description: 'Legacy milestone UUID, or null' },
+        deal_id: { type: ['string', 'null'], description: 'Deal UUID, or null to unlink' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field definition UUID' }, value: { description: 'Value: string, number, boolean, array of option ids, or { type, id } for a related object' } }, required: ['id', 'value'] }, description: 'Custom field values (optional)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_meeting_complete',
+    description: 'Mark a meeting as complete.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_meeting_delete',
+    description: 'Permanently delete a meeting.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'teamleader_meeting_create_report',
+    description:
+      'Create a report for a meeting and attach it to a contact, company or deal. The report holds a summary and optional custom field values.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+        attach_to_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Where the report is attached (required)' },
+        attach_to_id: { type: 'string', description: 'UUID of the contact, company or deal (required)' },
+        summary: { type: 'string', description: 'Report summary (optional)' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field definition UUID' }, value: { description: 'Value: string, number, boolean, array of option ids, or { type, id } for a related object' } }, required: ['id', 'value'] }, description: 'Custom field values (optional)' },
+      },
+      required: ['id', 'attach_to_type', 'attach_to_id'],
     },
   },
 
@@ -3158,6 +3309,11 @@ export function createServer(
           await notes.updateNote(client, input);
           return { content: [{ type: 'text', text: 'Note updated successfully' }] };
         }
+        case 'teamleader_note_delete': {
+          const { id } = args as { id: string };
+          await notes.deleteNote(client, id);
+          return { content: [{ type: 'text', text: 'Note deleted successfully' }] };
+        }
 
         // =====================================================================
         // FILES TOOLS
@@ -3317,6 +3473,97 @@ export function createServer(
           if (outcome_summary) input.outcome_summary = outcome_summary;
           await calls.completeCall(client, input);
           return { content: [{ type: 'text', text: 'Call marked as complete' }] };
+        }
+
+        case 'teamleader_call_delete': {
+          const { id } = args as { id: string };
+          await calls.deleteCall(client, id);
+          return { content: [{ type: 'text', text: 'Call deleted successfully' }] };
+        }
+
+        // =====================================================================
+        // MEETINGS TOOLS
+        // =====================================================================
+        case 'teamleader_meetings_list': {
+          const { sort_order, include_tracked_time, page_size, page_number, ...rest } = args as meetings.MeetingsListFilter & {
+            sort_order?: 'asc' | 'desc';
+            include_tracked_time?: boolean;
+            page_size?: number;
+            page_number?: number;
+          };
+          const filter = Object.fromEntries(
+            Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+          ) as meetings.MeetingsListFilter;
+          const options: meetings.MeetingsListOptions = {};
+          if (page_size || page_number) options.page = { size: page_size || 20, number: page_number || 1 };
+          if (sort_order) options.sort = [{ field: 'scheduled_at', order: sort_order }];
+          if (include_tracked_time) options.include_tracked_time = true;
+          const result = await meetings.listMeetings(client, filter, options);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_meeting_info': {
+          const { id, include_tracked_time } = args as { id: string; include_tracked_time?: boolean };
+          const result = await meetings.getMeetingInfo(client, id, !!include_tracked_time);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_meeting_schedule': {
+          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingScheduleInput, 'customer'> & {
+            customer_type?: 'contact' | 'company';
+            customer_id?: string;
+          };
+          if (!!customer_type !== !!customer_id) {
+            throw new Error('customer_type and customer_id must be given together');
+          }
+          const input: meetings.MeetingScheduleInput = {
+            ...rest,
+            ...(customer_type && customer_id ? { customer: { type: customer_type, id: customer_id } } : {}),
+          };
+          const result = await meetings.scheduleMeeting(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        case 'teamleader_meeting_update': {
+          const { customer_type, customer_id, ...rest } = args as Omit<meetings.MeetingUpdateInput, 'customer'> & {
+            customer_type?: 'contact' | 'company';
+            customer_id?: string | null;
+          };
+          const input: meetings.MeetingUpdateInput = { ...rest };
+          if (customer_id === null) {
+            input.customer = null;
+          } else if (customer_type || customer_id) {
+            if (!customer_type || !customer_id) {
+              throw new Error('customer_type and customer_id must be given together (or customer_id: null to remove the customer)');
+            }
+            input.customer = { type: customer_type, id: customer_id };
+          }
+          await meetings.updateMeeting(client, input);
+          return { content: [{ type: 'text', text: 'Meeting updated successfully' }] };
+        }
+        case 'teamleader_meeting_complete': {
+          const { id } = args as { id: string };
+          await meetings.completeMeeting(client, id);
+          return { content: [{ type: 'text', text: 'Meeting marked as complete' }] };
+        }
+        case 'teamleader_meeting_delete': {
+          const { id } = args as { id: string };
+          await meetings.deleteMeeting(client, id);
+          return { content: [{ type: 'text', text: 'Meeting deleted successfully' }] };
+        }
+        case 'teamleader_meeting_create_report': {
+          const { id, attach_to_type, attach_to_id, summary, custom_fields } = args as {
+            id: string;
+            attach_to_type: 'contact' | 'company' | 'deal';
+            attach_to_id: string;
+            summary?: string;
+            custom_fields?: meetings.MeetingCreateReportInput['custom_fields'];
+          };
+          const input: meetings.MeetingCreateReportInput = {
+            id,
+            attach_to: { type: attach_to_type, id: attach_to_id },
+            ...(summary !== undefined ? { summary } : {}),
+            ...(custom_fields ? { custom_fields } : {}),
+          };
+          const result = await meetings.createMeetingReport(client, input);
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
 
         // =====================================================================

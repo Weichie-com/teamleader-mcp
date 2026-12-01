@@ -78,7 +78,8 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 
 ### ⏱️ Operations
 - **Time Tracking** - Log hours, manage entries, billable tracking
-- **Calendar Events** - Create and manage meetings linked to contacts/deals
+- **Calendar Events** - Create and manage agenda events linked to contacts/deals
+- **Meetings** - Schedule, update, complete and delete customer meetings, and write meeting reports
 - **Email Tracking** - Log emails to entities
 
 ### 🔐 Security
@@ -186,7 +187,7 @@ TEAMLEADER_REFRESH_TOKEN=your_refresh_token
 
 ## Tools
 
-This server provides **42 tools** across all major Teamleader Focus features:
+This server provides **136 tools** across all major Teamleader Focus features. The tables below list the main ones:
 
 ### Companies (4 tools)
 | Tool | Description |
@@ -261,6 +262,35 @@ This server provides **42 tools** across all major Teamleader Focus features:
 | `teamleader_events_list` | List events |
 | `teamleader_event_info` | Get event details |
 | `teamleader_event_create` | Create event |
+
+### Meetings (7 tools)
+| Tool | Description |
+|------|-------------|
+| `teamleader_meetings_list` | List meetings (filter by employee, dates, milestone, group, term, recurrence) |
+| `teamleader_meeting_info` | Get meeting details, optionally with tracked time |
+| `teamleader_meeting_schedule` | Schedule a meeting (at least one user attendee) |
+| `teamleader_meeting_update` | Update a meeting |
+| `teamleader_meeting_complete` | Mark a meeting as complete |
+| `teamleader_meeting_delete` | Delete a meeting |
+| `teamleader_meeting_create_report` | Create a meeting report on a contact, company or deal |
+
+### Calls (6 tools)
+| Tool | Description |
+|------|-------------|
+| `teamleader_calls_list` | List calls |
+| `teamleader_call_info` | Get call details |
+| `teamleader_call_create` | Schedule a call |
+| `teamleader_call_update` | Update a call |
+| `teamleader_call_complete` | Mark a call as complete |
+| `teamleader_call_delete` | Delete a call |
+
+### Notes (4 tools)
+| Tool | Description |
+|------|-------------|
+| `teamleader_notes_list` | List notes on a subject |
+| `teamleader_note_create` | Create a note |
+| `teamleader_note_update` | Update a note |
+| `teamleader_note_delete` | Delete a note |
 
 ### Email Tracking (2 tools)
 | Tool | Description |
