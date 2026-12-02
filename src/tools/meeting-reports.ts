@@ -224,7 +224,24 @@ export async function meetingReportInfo(
     [file, ...others] = matches;
   }
 
-  const { info, pdf } = await readReportPdf(client, file!.id);
+  let read: Awaited<ReturnType<typeof readReportPdf>>;
+  try {
+    read = await readReportPdf(client, file!.id);
+  } catch (e) {
+    if (!(e instanceof EmptyReportPdfError)) throw e;
+    return {
+      found: true,
+      source,
+      file_id: file!.id,
+      file_name: file!.name,
+      subject,
+      download_empty: true,
+      text: null,
+      message: EMPTY_REPORT_PDF_MESSAGE,
+      ...(others.length ? { other_matches: others.map((o) => ({ file_id: o.id, file_name: o.name })) } : {}),
+    };
+  }
+  const { info, pdf } = read;
 
   return {
     found: true,
@@ -239,6 +256,16 @@ export async function meetingReportInfo(
   };
 }
 
+export const EMPTY_REPORT_PDF_MESSAGE =
+  'The report exists in Teamleader, but the API download of its PDF is empty (0 bytes). Teamleader only serves report PDFs reliably through the API shortly after creation; the report itself stays visible in Teamleader. Open it in Teamleader (Files of the record, folder "Afspraakverslagen") to read it.';
+
+export class EmptyReportPdfError extends Error {
+  constructor(public readonly fileId: string) {
+    super('The report PDF is empty (0 bytes)');
+    this.name = 'EmptyReportPdfError';
+  }
+}
+
 /** Downloads a report PDF and extracts its text. files.info first proves this connection may see the file. */
 export async function readReportPdf(client: TeamleaderClient, fileId: string): Promise<{ info: FileSummary; bytes: number; pdf: PdfTextResult }> {
   const info = (await client.request<FileSummary>('files.info', { id: fileId })).data;
@@ -247,7 +274,7 @@ export async function readReportPdf(client: TeamleaderClient, fileId: string): P
   }
   const link = (await client.request<{ location: string }>('files.download', { id: fileId })).data;
   const bytes = await client.downloadFromLocation(link.location, MEETING_REPORT_MAX_BYTES);
-  if (bytes.length === 0) throw new Error('The report PDF is empty (0 bytes)');
+  if (bytes.length === 0) throw new EmptyReportPdfError(fileId);
   const pdf = await extractPdfText(bytes);
   return { info, bytes: bytes.length, pdf };
 }

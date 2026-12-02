@@ -9,6 +9,7 @@ import {
   extractPdfText,
   meetingReportInfo,
   updateMeetingReport,
+  EMPTY_REPORT_PDF_MESSAGE,
   MEETING_REPORT_MAX_BYTES,
   type MeetingReportStore,
   type MeetingReportFileRow,
@@ -235,6 +236,16 @@ describe('meetingReportInfo', () => {
     await expect(meetingReportInfo(client, { report_id: REPORT }, store)).rejects.toThrow(/unexpected location host/);
   });
 
+  it('says clearly when the report exists but its download is empty', async () => {
+    const store = memoryStore([{ reportId: REPORT, meetingId: MEETING, subjectType: 'company', subjectId: COMPANY, fileId: FILE_A, fileName: 'Afspraakverslag 2026-12-01 17u45 Y.pdf' }]);
+    const { client } = fakeClient({ 'files.info': info('Afspraakverslag 2026-12-01 17u45 Y.pdf'), 'files.download': download }, new Uint8Array(0));
+    const res = await meetingReportInfo(client, { report_id: REPORT }, store);
+    expect(res).toMatchObject({ found: true, file_id: FILE_A, download_empty: true, text: null, message: EMPTY_REPORT_PDF_MESSAGE });
+    expect((res as { message: string }).message).toContain('exists in Teamleader');
+    expect((res as { message: string }).message).toContain('0 bytes');
+    expect((res as { message: string }).message).toContain('Open it in Teamleader');
+  });
+
   it('refuses an oversized download', async () => {
     const store = memoryStore([{ reportId: REPORT, meetingId: MEETING, subjectType: 'company', subjectId: COMPANY, fileId: FILE_A, fileName: 'a.pdf' }]);
     const { client } = fakeClient({ 'files.info': () => ({ data: file(FILE_A, 'a.pdf', '2026-12-01T17:50:00+00:00', { size: MEETING_REPORT_MAX_BYTES + 1 }) }), 'files.download': download });
@@ -291,7 +302,7 @@ describe('updateMeetingReport', () => {
   const oldInfo = () => ({ data: file(OLD, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', '2026-12-01T18:33:52+00:00', { subject: { type: 'company', id: COMPANY } }) });
   const input = { id: MEETING, attach_to: { type: 'company', id: COMPANY }, summary: 'corrected', previous_file_id: OLD };
 
-  function setup(opts: { createFails?: boolean; newPdfMissing?: boolean; deleteFails?: boolean; pdf?: Uint8Array; oldInfo?: () => unknown } = {}) {
+  function setup(opts: { createFails?: boolean; newPdfMissing?: boolean; deleteFails?: boolean; pdf?: Uint8Array; oldInfo?: () => unknown; oldDownloadFails?: boolean } = {}) {
     const order: string[] = [];
     let created = false;
     const { client, calls } = fakeClient({
@@ -300,7 +311,7 @@ describe('updateMeetingReport', () => {
         ...(created && !opts.newPdfMissing ? [file(NEW, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', new Date().toISOString())] : []),
         file(OLD, 'Afspraakverslag 2026-12-01 17u45 Y.pdf', new Date().toISOString()),
       ] }),
-      'files.download': () => ({ data: { location: LOCATION, expires: '' } }),
+      'files.download': (b) => (opts.oldDownloadFails && b.id === OLD ? new Response(JSON.stringify({ errors: [{ title: 'empty' }] }), { status: 500 }) : { data: { location: LOCATION, expires: '' } }),
       'files.delete': () => { order.push('delete'); return opts.deleteFails ? new Response(JSON.stringify({ errors: [{ title: 'boom' }] }), { status: 500 }) : new Response(null, { status: 204 }); },
     }, opts.pdf);
     const createReport = vi.fn(async () => {
@@ -373,6 +384,21 @@ describe('updateMeetingReport', () => {
     await expect(updateMeetingReport(elsewhere.client, input, { createReport: elsewhere.createReport, store: elsewhere.store, lookup: noSleep })).rejects.toThrow('not attached to this company');
     expect(other.createReport).not.toHaveBeenCalled();
     expect(elsewhere.createReport).not.toHaveBeenCalled();
+  });
+
+  it('checks the previous PDF by metadata only and never downloads it', async () => {
+    const { client, calls, createReport, store } = setup();
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(res.previous_file_deleted).toBe(true);
+    expect(calls.some((c) => c.endpoint === 'files.info' && c.body.id === OLD)).toBe(true);
+    expect(calls.filter((c) => c.endpoint === 'files.download').every((c) => c.body.id === NEW)).toBe(true);
+    expect(calls.filter((c) => c.endpoint === 'files.download').length).toBeGreaterThan(0);
+  });
+
+  it('replaces an old report whose download has become unreadable', async () => {
+    const { client, createReport, store } = setup({ oldDownloadFails: true });
+    const res = await updateMeetingReport(client, input, { createReport, store, lookup: noSleep });
+    expect(res).toMatchObject({ file_id: NEW, previous_file_deleted: true, warnings: [] });
   });
 
   it('reports a failed delete without losing the new report', async () => {

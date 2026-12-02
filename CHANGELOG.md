@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.4.3] - 2026-12-01
+## [2.4.3] - 2026-12-02
 
 ### Added
 
@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `teamleader_meeting_report_info` says clearly when a report exists but its
+  PDF download comes back empty (`download_empty: true` with a message to open
+  it in Teamleader), instead of an error.
+- The report tools explain that reading a report back through the API is only
+  reliable shortly after creation, and suggest also storing the text as a note
+  on the meeting.
+- `teamleader_meeting_report_update` checks the previous PDF by metadata only,
+  so it also replaces reports whose download has become empty.
 - `teamleader_meeting_create_report` points to `teamleader_meeting_report_update`
   for corrections.
 - `teamleader_meeting_report_info` says clearly when a report PDF is empty
