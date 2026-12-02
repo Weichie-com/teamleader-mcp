@@ -1939,7 +1939,7 @@ export const TOOLS = [
   {
     name: 'teamleader_meeting_create_report',
     description:
-      'Create a report for a meeting and attach it to a contact, company or deal. The report holds a summary and optional custom field values. A report cannot be edited or deleted afterwards through the API: Teamleader stores it as a PDF in the "Afspraakverslagen" folder of the record it is attached to. For anything that must stay editable, use teamleader_note_create with subject_type meeting instead. The response includes the file_id and file_name of the generated PDF when it was found; read the report back with teamleader_meeting_report_info.',
+      'Create a report for a meeting and attach it to a contact, company or deal. The report holds a summary and optional custom field values. Teamleader cannot edit a report afterwards: it stores it as a PDF in the "Afspraakverslagen" folder of the record it is attached to. To correct a report, use teamleader_meeting_report_update (it creates a new report and deletes the old PDF). For anything that must stay editable, use teamleader_note_create with subject_type meeting instead. The response includes the file_id and file_name of the generated PDF when it was found; read the report back with teamleader_meeting_report_info. Reading a report back through the API is only reliable shortly after creation: later the PDF download may come back empty while the report stays visible in Teamleader. To keep the text retrievable, also store it as a note on the meeting (teamleader_note_create with subject_type meeting).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1954,9 +1954,29 @@ export const TOOLS = [
   },
 
   {
+    name: 'teamleader_meeting_report_update',
+    description:
+      'Replace a meeting report with corrected content. Teamleader cannot edit a report, so this creates a NEW report on the same meeting and, only after the new PDF exists and is readable, deletes the previous report PDF. The previous PDF is gone for good, and for every update a line "file added" stays in the activity timeline of the customer (Teamleader keeps it even after the old PDF is deleted). Always ask the user for explicit confirmation before calling this tool. For small changes or additions, prefer teamleader_note_create with subject_type meeting. The previous PDF is the last report this server stored for the meeting, or pass previous_report_id or previous_file_id (from teamleader_meeting_report_info); it must be a report PDF on the same contact, company or deal. The previous PDF is checked by its metadata only, so this also works when its download has become empty. summary is the full new report text, not a diff. Reading a report back through the API is only reliable shortly after creation: later the PDF download may come back empty while the report stays visible in Teamleader. To keep the text retrievable, also store it as a note on the meeting (teamleader_note_create with subject_type meeting).',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Meeting UUID (required)' },
+        attach_to_type: { type: 'string', enum: ['contact', 'company', 'deal'], description: 'Record the report is attached to, same as the previous report (required)' },
+        attach_to_id: { type: 'string', description: 'UUID of that contact, company or deal (required)' },
+        summary: { type: 'string', description: 'Full corrected report text' },
+        custom_fields: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Custom field definition UUID' }, value: { description: 'Value: string, number, boolean, array of option ids, or { type, id } for a related object' } }, required: ['id', 'value'] }, description: 'Custom field values (optional)' },
+        previous_report_id: { type: 'string', description: 'Report id of the report to replace (optional)' },
+        previous_file_id: { type: 'string', description: 'File id of the PDF to replace (optional, wins over previous_report_id)' },
+      },
+      required: ['id', 'attach_to_type', 'attach_to_id'],
+    },
+  },
+
+  {
     name: 'teamleader_meeting_report_info',
     description:
-      'Read back a meeting report (read-only). Teamleader has no endpoint for reports, so this finds the PDF Teamleader generated and returns its text plus file_id and file_name. Pass report_id (the id teamleader_meeting_create_report returned; works for reports created through this server), or meeting_id (searches the PDF by the meeting date on the meeting customer, or on subject_type + subject_id when given), or subject_type + subject_id + date (YYYY-MM-DD) for older reports.',
+      'Read back a meeting report (read-only). Teamleader has no endpoint for reports, so this finds the PDF Teamleader generated and returns its text plus file_id and file_name. Pass report_id (the id teamleader_meeting_create_report returned; works for reports created through this server), or meeting_id (searches the PDF by the meeting date on the meeting customer, or on subject_type + subject_id when given), or subject_type + subject_id + date (YYYY-MM-DD) for older reports. Reading a report back through the API is only reliable shortly after creation: later the PDF download may come back empty while the report stays visible in Teamleader. To keep the text retrievable, also store it as a note on the meeting (teamleader_note_create with subject_type meeting). When the download is empty, this returns download_empty: true with a message instead of text.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2327,7 +2347,7 @@ export function createServer(
     {
       name: 'teamleader-mcp',
       title: 'Teamleader Focus',
-      version: '2.4.2',
+      version: '2.4.3',
       websiteUrl: 'https://github.com/Weichie-com/teamleader-mcp',
       icons: [
         {
@@ -3611,6 +3631,25 @@ export function createServer(
             ? { file_id: lookup.file.id, file_name: lookup.file.name }
             : { file_id: null, file_note: `Report created, but the PDF did not show up in the files of this ${attach_to_type} within a few seconds. Teamleader may still be generating it; teamleader_meeting_report_info with meeting_id finds it later.` };
           return { content: [{ type: 'text', text: JSON.stringify({ ...result, ...pdf }, null, 2) }] };
+        }
+        case 'teamleader_meeting_report_update': {
+          const { id, attach_to_type, attach_to_id, summary, custom_fields, previous_report_id, previous_file_id } = args as Record<string, any>;
+          const result = await meetingReports.updateMeetingReport(
+            client,
+            {
+              id,
+              attach_to: { type: attach_to_type, id: attach_to_id },
+              ...(summary !== undefined ? { summary } : {}),
+              ...(custom_fields ? { custom_fields } : {}),
+              ...(previous_report_id ? { previous_report_id } : {}),
+              ...(previous_file_id ? { previous_file_id } : {}),
+            },
+            {
+              createReport: (input) => meetings.createMeetingReport(client, input as meetings.MeetingCreateReportInput) as Promise<{ data?: { id?: string } }>,
+              store: context.meetingReports,
+            },
+          );
+          return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
         }
         case 'teamleader_meeting_report_info': {
           const result = await meetingReports.meetingReportInfo(client, args, context.meetingReports);
